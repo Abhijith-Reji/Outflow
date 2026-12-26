@@ -1,0 +1,55 @@
+# Android / Gradle build outputs
+.gradle/
+build/
+**/build/
+local.properties
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.hprof
+captures/
+.navigation/
+output.json
+
+# IDE caches
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Signing credentials (never commit)
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+*.pem
+*.p12
+*.pfx
+
+# Backups, exports, and personal financial data (never commit)
+*.etbackup
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.xlsx
+*.xls
+*.csv
+*.json
+# Keep project configs, Room exported schemas, and test fixtures tracked
+!**/schemas/**/*.json
+!**/src/test/resources/**/*.json
+!**/src/androidTest/resources/**/*.json
+!**/src/debug/assets/**/*.json
+!**/gradle/*.json
+
+# Superseded local planning source & legacy Lovable prototype captures
+docs/*.docx
+docs/design/prototype-screenshots/*.jpg

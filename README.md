@@ -6,7 +6,13 @@
   <img src="docs/design/brand/outflow-logo-light-bg.svg" alt="Outflow wordmark" width="220">
 </picture>
 
-Outflow is a planned offline Android app for personal expense tracking in India. It helps you see how much of your monthly salary is available after recorded spending, savings, and upcoming commitments. You enter your transactions and dues manually and keep your records on your device.
+An offline-first, encrypted Android expense tracker for India—built with Kotlin, Jetpack Compose, Room + SQLCipher, and INR accounting.
+
+- **Display name:** `Outflow`
+- **Application ID:** `io.github.abhijithreji.outflow`
+- **Backup format:** `.etbackup` (AES-256-GCM encrypted) and plain JSON (`.xlsx` / `.csv` are export-only reports)
+- **License:** [MIT](LICENSE)
+- **v1 target:** Ship a stable MIT-licensed **v1.0 GitHub Release** once all PRD v2.3 screens, flows, security checks, and signed-upgrade tests pass.
 
 ## What you can do
 
@@ -26,11 +32,31 @@ Amounts are in Indian rupees. The interface is in English, with optional Malayal
 
 ## Where your data goes
 
-Outflow is designed to work without an account, a server, or bank access. The app stores your data in an encrypted database on the device. You can optionally enable app lock and save a passphrase-protected backup to a location you choose. Plain JSON is also available for backup. Excel and CSV are reports for viewing or analysis. A portable backup is what you use to restore data on another device or after reinstalling.
+Outflow is designed to work without an account, a server, or bank access (`android.permission.INTERNET` is excluded from release builds). The app stores your data in an encrypted SQLCipher Room database on the device. You can optionally enable app lock and save a passphrase-protected `.etbackup` file to a location you choose via Android's Storage Access Framework (SAF). Plain JSON is also available for backup. Excel (`.xlsx`) and CSV are reports for viewing or analysis. A portable backup is what you use to restore data on another device or after reinstalling.
+
+## Tech stack
+
+| Layer | Choice |
+| --- | --- |
+| Language & UI | Kotlin, Jetpack Compose, Material 3, Navigation Compose (`minSdk = 26`, `compileSdk = 37`, `targetSdk = 37`) |
+| Architecture | Single Gradle app module, Hilt, ViewModels (`StateFlow`), Coroutines & Flow, WorkManager (`hilt-work`) |
+| Storage & Security | Room (KSP, exported schemas), Zetetic `sqlcipher-android`, Preferences DataStore, Android Keystore, Biometric / `KeyguardManager`, `FLAG_SECURE`, SAF |
+| Serialization | `kotlinx.serialization` (versioned backup DTOs) |
+| Charts & Exports | Vico Compose `>= 3.1.0`, `org.dhatim:fastexcel` writer (`.xlsx`, pending Phase 0 API 26 check), Kotlin streaming RFC 4180 CSV writer |
+| Typography | Inter (`tabular-nums`) with Noto Sans Malayalam fallback |
+| Build & CI | Gradle version catalog (`gradle/libs.versions.toml`), JUnit, Coroutines Test, Room migration & Compose UI tests, GitHub Actions |
+
+## Offline build prerequisites
+
+The Android app project is being scaffolded in Phase 0 (`SET-01` / `SET-02`). To build and verify locally:
+
+- **Android Studio** (with bundled JDK or JDK 21+) and **Android SDK Platform 37** + **Build-Tools 37.x** + **Command-line Tools (latest)**
+- **Environment variables:** `ANDROID_HOME` pointing to your Android SDK, `JAVA_HOME` pointing to your JDK, with `platform-tools`, `emulator`, `cmdline-tools/latest/bin`, and `JAVA_HOME/bin` on `Path`
+- **Devices / emulators:** API 26 phone AVD (for Phase 0 minified smoke test & backup benchmark), API 37 16 KB page-size AVD (for SQLCipher 16 KB check), and optionally a physical API 26–29 device for `KeyguardManager` recovery testing
+
+No cloud accounts, API keys, or remote services are required.
 
 ## Project documents
-
-The workspace currently contains planning documents. The Android app and signed APK are planned.
 
 | Document | Contents |
 | --- | --- |
@@ -38,4 +64,10 @@ The workspace currently contains planning documents. The Android app and signed 
 | [Architecture](docs/ARCHITECTURE.md) | Android app structure, data ownership, transactions, and test boundaries. |
 | [Feature tracker](docs/FEATURE_TRACKER.md) | Planned features, delivery phase, verification targets, and progress status. |
 | [Lifecycle](docs/LIFECYCLE.md) | First use, app lock, monthly rollover, payments, reminders, backup, and upgrade flows. |
-| [Design](docs/design/README.md) | App icon, wordmarks, and the Lovable mobile prototype prompt. |
+| [Design](docs/design/README.md) | App icon, wordmarks, Stitch reference notes, and prototype prompts. |
+| [Security](SECURITY.md) | Offline threat model, encryption design, and vulnerability reporting. |
+| [Agent guidelines](AGENTS.md) | Repository invariants, locked stack, and phased execution rules. |
+
+## License
+
+Released under the [MIT License](LICENSE).
