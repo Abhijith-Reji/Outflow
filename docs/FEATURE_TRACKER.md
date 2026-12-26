@@ -8,7 +8,7 @@ Use **Planned**, **In progress**, **Blocked**, or **Verified**. When work starts
 
 | ID | Feature or prerequisite | Evidence to close | Status |
 | --- | --- | --- | --- |
-| SET-01 | Android toolchain and pinned dependencies | Confirm SDK 37, Gradle, AGP, JDK, and the version catalog used by the Android project. | Planned |
+| SET-01 | Android toolchain and pinned dependencies | Gradle `9.6.1`, AGP `9.5.3`, OpenJDK `25.0.4.1`, Kotlin `2.3.21`, KSP `2.3.16`, `compileSdk`/`targetSdk = 37`, `minSdk = 26`, `compose-bom 2026.09.00` (M3 `1.4.0`), Room `2.8.5`, `sqlcipher-android 4.22.0`, Hilt `2.61`, `kotlinx-serialization-json 1.11.0`, Vico `3.4.0`, `fastexcel 0.20.4` (Apache-2.0). Local `testDebugUnitTest`, `lintDebug`, `assembleDebug`, and `processReleaseMainManifest` (no `INTERNET`) passed; `.github/workflows/android-ci.yml` added. | Verified |
 | SET-02 | Minified API 26 compatibility | One release-equivalent APK opens an encrypted Room DB, reopens it after a write, round-trips a JSON fixture, and creates a valid three-sheet Excel workbook with Malayalam text. Record the stack decision if FastExcel fails. | Planned |
 
 ## Phase 1 · Core ledger
