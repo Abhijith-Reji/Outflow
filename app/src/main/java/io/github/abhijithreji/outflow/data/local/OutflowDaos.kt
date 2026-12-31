@@ -12,6 +12,9 @@ interface MonthlySalaryDao {
     @Query("SELECT * FROM monthly_salaries ORDER BY month_key ASC")
     fun observeAll(): Flow<List<MonthlySalaryEntity>>
 
+    @Query("SELECT * FROM monthly_salaries ORDER BY month_key ASC")
+    suspend fun getAll(): List<MonthlySalaryEntity>
+
     @Query("SELECT * FROM monthly_salaries WHERE month_key = :monthKey LIMIT 1")
     suspend fun getByMonth(monthKey: String): MonthlySalaryEntity?
 
@@ -23,12 +26,21 @@ interface MonthlySalaryDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIfAbsent(entity: MonthlySalaryEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAllExact(entities: List<MonthlySalaryEntity>)
+
+    @Query("DELETE FROM monthly_salaries")
+    suspend fun deleteAll()
 }
 
 @Dao
 interface CategoryDao {
     @Query("SELECT * FROM categories ORDER BY type ASC, sort_order ASC, name ASC")
     fun observeAll(): Flow<List<CategoryEntity>>
+
+    @Query("SELECT * FROM categories ORDER BY type ASC, sort_order ASC, name ASC")
+    suspend fun getAll(): List<CategoryEntity>
 
     @Query("SELECT * FROM categories WHERE is_archived = 0 ORDER BY type ASC, sort_order ASC, name ASC")
     fun observeActive(): Flow<List<CategoryEntity>>
@@ -58,12 +70,21 @@ interface CategoryDao {
 
     @Query("DELETE FROM categories WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAllExact(entities: List<CategoryEntity>)
+
+    @Query("DELETE FROM categories")
+    suspend fun deleteAll()
 }
 
 @Dao
 interface ExpenseDao {
     @Query("SELECT * FROM expenses WHERE month_key = :monthKey ORDER BY date_iso DESC, created_at_epoch_ms DESC, id DESC")
     fun observeByMonth(monthKey: String): Flow<List<ExpenseEntity>>
+
+    @Query("SELECT * FROM expenses ORDER BY id ASC")
+    suspend fun getAll(): List<ExpenseEntity>
 
     @Query("SELECT * FROM expenses WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): ExpenseEntity?
@@ -85,6 +106,12 @@ interface ExpenseDao {
 
     @Query("DELETE FROM expenses WHERE id = :id")
     suspend fun deleteById(id: Long): Int
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAllExact(entities: List<ExpenseEntity>)
+
+    @Query("DELETE FROM expenses")
+    suspend fun deleteAll()
 }
 
 @Dao

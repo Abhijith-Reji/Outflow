@@ -6,10 +6,13 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import java.io.File
 import java.security.KeyStore
 import java.security.SecureRandom
@@ -43,6 +46,15 @@ class DatabaseKeyManager @Inject constructor(
     private val secureRandom = SecureRandom()
 
     fun databaseFile(): File = File(context.noBackupFilesDir, DB_FILE_NAME)
+
+    fun observeLastBackupTimestamp(): Flow<Long?> =
+        context.deviceSecurityDataStore.data.map { prefs -> prefs[KEY_LAST_BACKUP_EPOCH_MS] }
+
+    suspend fun recordLastBackupTimestamp(epochMs: Long) {
+        context.deviceSecurityDataStore.edit { mutable ->
+            mutable[KEY_LAST_BACKUP_EPOCH_MS] = epochMs
+        }
+    }
 
     suspend fun getOrCreatePassphrase(): DatabaseKeyResult {
         val dbExists = databaseFile().exists()
@@ -131,5 +143,6 @@ class DatabaseKeyManager @Inject constructor(
         private val KEY_WRAPPED_PASSPHRASE = stringPreferencesKey("db_pass_wrapped")
         private val KEY_WRAPPED_IV = stringPreferencesKey("db_pass_iv")
         private val KEY_WRAP_VERSION = intPreferencesKey("db_key_version")
+        private val KEY_LAST_BACKUP_EPOCH_MS = longPreferencesKey("last_backup_epoch_ms")
     }
 }

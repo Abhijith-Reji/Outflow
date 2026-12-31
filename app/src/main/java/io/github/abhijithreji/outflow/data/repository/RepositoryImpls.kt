@@ -1,6 +1,7 @@
 package io.github.abhijithreji.outflow.data.repository
 
 import androidx.room.withTransaction
+import io.github.abhijithreji.outflow.core.common.OutflowWriteGate
 import io.github.abhijithreji.outflow.core.time.MonthKey
 import io.github.abhijithreji.outflow.data.local.CategoryEntity
 import io.github.abhijithreji.outflow.data.local.ExpenseEntity
@@ -30,15 +31,16 @@ import javax.inject.Singleton
 @Singleton
 class SalaryRepositoryImpl @Inject constructor(
     private val holder: OutflowDatabaseHolder,
+    private val writeGate: OutflowWriteGate,
 ) : SalaryRepository {
     override fun observeAll(): Flow<List<MonthlySalary>> =
         holder.requireOpenDatabase().monthlySalaryDao().observeAll().map { rows ->
             rows.map { it.toDomain() }
         }
 
-    override suspend fun ensureInitialized(month: MonthKey): Long? {
+    override suspend fun ensureInitialized(month: MonthKey): Long? = writeGate.withExclusiveAccess {
         val db = holder.requireOpenDatabase()
-        return db.withTransaction {
+        db.withTransaction {
             val dao = db.monthlySalaryDao()
             dao.getByMonth(month.value)?.let { return@withTransaction it.amountPaise }
             val prior = dao.getLatestBefore(month.value) ?: return@withTransaction null
@@ -53,7 +55,7 @@ class SalaryRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun setSalary(month: MonthKey, amountPaise: Long) {
+    override suspend fun setSalary(month: MonthKey, amountPaise: Long) = writeGate.withExclusiveAccess {
         require(amountPaise >= 0L) { "Salary cannot be negative: $amountPaise" }
         holder.requireOpenDatabase().monthlySalaryDao().upsert(
             MonthlySalaryEntity(
@@ -68,6 +70,7 @@ class SalaryRepositoryImpl @Inject constructor(
 @Singleton
 class CategoryRepositoryImpl @Inject constructor(
     private val holder: OutflowDatabaseHolder,
+    private val writeGate: OutflowWriteGate,
 ) : CategoryRepository {
     override fun observeAll(): Flow<List<Category>> =
         holder.requireOpenDatabase().categoryDao().observeAll().map { rows -> rows.map { it.toDomain() } }
@@ -109,56 +112,58 @@ class CategoryRepositoryImpl @Inject constructor(
             return CategoryWriteResult.Error("Monthly cap must be greater than ₹0.")
         }
 
-        val db = holder.requireOpenDatabase()
-        return db.withTransaction {
-            val catDao = db.categoryDao()
-            val duplicate = catDao.countActiveByName(type.name, trimmedName, id) > 0
-            val cleanMalayalam = malayalamLabel?.trim()?.takeIf { it.isNotEmpty() }
+        return writeGate.withExclusiveAccess {
+            val db = holder.requireOpenDatabase()
+            db.withTransaction {
+                val catDao = db.categoryDao()
+                val duplicate = catDao.countActiveByName(type.name, trimmedName, id) > 0
+                val cleanMalayalam = malayalamLabel?.trim()?.takeIf { it.isNotEmpty() }
 
-            if (id == null) {
-                val nextOrder = catDao.nextSortOrder(type.name)
-                val newId = catDao.insert(
-                    CategoryEntity(
-                        name = trimmedName,
-                        type = type.name,
-                        malayalamLabel = cleanMalayalam,
-                        iconKey = iconKey,
-                        colorHex = colorHex,
-                        capPaise = capPaise,
-                        sortOrder = nextOrder,
-                        isArchived = false,
-                    ),
-                )
-                CategoryWriteResult.Success(newId, duplicateActiveNameWarning = duplicate)
-            } else {
-                val existing = catDao.getById(id)
-                    ?: return@withTransaction CategoryWriteResult.Error("Category not found.")
-                val referenced = db.expenseDao().countByCategory(id) > 0
-                if (referenced && existing.type != type.name) {
-                    return@withTransaction CategoryWriteResult.Error(
-                        "Cannot change category type once referenced by ledger entries.",
+                if (id == null) {
+                    val nextOrder = catDao.nextSortOrder(type.name)
+                    val newId = catDao.insert(
+                        CategoryEntity(
+                            name = trimmedName,
+                            type = type.name,
+                            malayalamLabel = cleanMalayalam,
+                            iconKey = iconKey,
+                            colorHex = colorHex,
+                            capPaise = capPaise,
+                            sortOrder = nextOrder,
+                            isArchived = false,
+                        ),
                     )
+                    CategoryWriteResult.Success(newId, duplicateActiveNameWarning = duplicate)
+                } else {
+                    val existing = catDao.getById(id)
+                        ?: return@withTransaction CategoryWriteResult.Error("Category not found.")
+                    val referenced = db.expenseDao().countByCategory(id) > 0
+                    if (referenced && existing.type != type.name) {
+                        return@withTransaction CategoryWriteResult.Error(
+                            "Cannot change category type once referenced by ledger entries.",
+                        )
+                    }
+                    catDao.update(
+                        existing.copy(
+                            name = trimmedName,
+                            type = type.name,
+                            malayalamLabel = cleanMalayalam,
+                            iconKey = iconKey,
+                            colorHex = colorHex,
+                            capPaise = capPaise,
+                        ),
+                    )
+                    CategoryWriteResult.Success(id, duplicateActiveNameWarning = duplicate)
                 }
-                catDao.update(
-                    existing.copy(
-                        name = trimmedName,
-                        type = type.name,
-                        malayalamLabel = cleanMalayalam,
-                        iconKey = iconKey,
-                        colorHex = colorHex,
-                        capPaise = capPaise,
-                    ),
-                )
-                CategoryWriteResult.Success(id, duplicateActiveNameWarning = duplicate)
             }
         }
     }
 
-    override suspend fun setArchived(categoryId: Long, archived: Boolean) {
+    override suspend fun setArchived(categoryId: Long, archived: Boolean) = writeGate.withExclusiveAccess {
         holder.requireOpenDatabase().categoryDao().setArchived(categoryId, archived)
     }
 
-    override suspend fun swapOrder(firstId: Long, secondId: Long) {
+    override suspend fun swapOrder(firstId: Long, secondId: Long) = writeGate.withExclusiveAccess {
         val db = holder.requireOpenDatabase()
         db.withTransaction {
             val dao = db.categoryDao()
@@ -170,9 +175,9 @@ class CategoryRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun deleteUnused(categoryId: Long): CategoryWriteResult {
+    override suspend fun deleteUnused(categoryId: Long): CategoryWriteResult = writeGate.withExclusiveAccess {
         val db = holder.requireOpenDatabase()
-        return db.withTransaction {
+        db.withTransaction {
             if (db.expenseDao().countByCategory(categoryId) > 0) {
                 return@withTransaction CategoryWriteResult.Error(
                     "Referenced categories cannot be deleted. Archive it to preserve history.",
@@ -187,6 +192,7 @@ class CategoryRepositoryImpl @Inject constructor(
 @Singleton
 class ExpenseRepositoryImpl @Inject constructor(
     private val holder: OutflowDatabaseHolder,
+    private val writeGate: OutflowWriteGate,
 ) : ExpenseRepository {
     override fun observeByMonth(month: MonthKey): Flow<List<ExpenseEntry>> =
         holder.requireOpenDatabase().expenseDao().observeByMonth(month.value).map { rows ->
@@ -208,28 +214,30 @@ class ExpenseRepositoryImpl @Inject constructor(
         if (amountPaise <= 0L) return ExpenseWriteResult.Error("Amount must be greater than ₹0.")
         if (trimmedTitle.isEmpty()) return ExpenseWriteResult.Error("Title cannot be blank.")
 
-        val db = holder.requireOpenDatabase()
-        return db.withTransaction {
-            val category = db.categoryDao().getById(categoryId)
-                ?: return@withTransaction ExpenseWriteResult.Error("Selected category not found.")
-            if (category.isArchived) {
-                return@withTransaction ExpenseWriteResult.Error("Archived categories cannot be used for new entries.")
+        return writeGate.withExclusiveAccess {
+            val db = holder.requireOpenDatabase()
+            db.withTransaction {
+                val category = db.categoryDao().getById(categoryId)
+                    ?: return@withTransaction ExpenseWriteResult.Error("Selected category not found.")
+                if (category.isArchived) {
+                    return@withTransaction ExpenseWriteResult.Error("Archived categories cannot be used for new entries.")
+                }
+                val now = System.currentTimeMillis()
+                val entity = ExpenseEntity(
+                    amountPaise = amountPaise,
+                    title = trimmedTitle,
+                    categoryId = categoryId,
+                    kind = EntryKind.STANDARD.name,
+                    paymentMethod = paymentMethod.name,
+                    dateIso = MonthKey.formatIsoDate(date),
+                    monthKey = MonthKey.fromDate(date).value,
+                    note = note?.trim()?.takeIf { it.isNotEmpty() },
+                    createdAtEpochMs = now,
+                    updatedAtEpochMs = now,
+                )
+                val id = db.expenseDao().insert(entity)
+                ExpenseWriteResult.Success(entity.copy(id = id).toDomain())
             }
-            val now = System.currentTimeMillis()
-            val entity = ExpenseEntity(
-                amountPaise = amountPaise,
-                title = trimmedTitle,
-                categoryId = categoryId,
-                kind = EntryKind.STANDARD.name,
-                paymentMethod = paymentMethod.name,
-                dateIso = MonthKey.formatIsoDate(date),
-                monthKey = MonthKey.fromDate(date).value,
-                note = note?.trim()?.takeIf { it.isNotEmpty() },
-                createdAtEpochMs = now,
-                updatedAtEpochMs = now,
-            )
-            val id = db.expenseDao().insert(entity)
-            ExpenseWriteResult.Success(entity.copy(id = id).toDomain())
         }
     }
 
@@ -246,45 +254,47 @@ class ExpenseRepositoryImpl @Inject constructor(
         if (amountPaise <= 0L) return ExpenseWriteResult.Error("Amount must be greater than ₹0.")
         if (trimmedTitle.isEmpty()) return ExpenseWriteResult.Error("Title cannot be blank.")
 
-        val db = holder.requireOpenDatabase()
-        return db.withTransaction {
-            val existing = db.expenseDao().getById(id)
-                ?: return@withTransaction ExpenseWriteResult.Error("Entry not found.")
-            if (existing.kind != EntryKind.STANDARD.name) {
-                return@withTransaction ExpenseWriteResult.Error("Settlement entries must be edited from their card statement.")
+        return writeGate.withExclusiveAccess {
+            val db = holder.requireOpenDatabase()
+            db.withTransaction {
+                val existing = db.expenseDao().getById(id)
+                    ?: return@withTransaction ExpenseWriteResult.Error("Entry not found.")
+                if (existing.kind != EntryKind.STANDARD.name) {
+                    return@withTransaction ExpenseWriteResult.Error("Settlement entries must be edited from their card statement.")
+                }
+                val category = db.categoryDao().getById(categoryId)
+                    ?: return@withTransaction ExpenseWriteResult.Error("Selected category not found.")
+                if (category.isArchived && categoryId != existing.categoryId) {
+                    return@withTransaction ExpenseWriteResult.Error("Cannot move entry to an archived category.")
+                }
+                val updated = existing.copy(
+                    amountPaise = amountPaise,
+                    title = trimmedTitle,
+                    categoryId = categoryId,
+                    paymentMethod = paymentMethod.name,
+                    dateIso = MonthKey.formatIsoDate(date),
+                    monthKey = MonthKey.fromDate(date).value,
+                    note = note?.trim()?.takeIf { it.isNotEmpty() },
+                    updatedAtEpochMs = System.currentTimeMillis(),
+                )
+                db.expenseDao().update(updated)
+                ExpenseWriteResult.Success(updated.toDomain())
             }
-            val category = db.categoryDao().getById(categoryId)
-                ?: return@withTransaction ExpenseWriteResult.Error("Selected category not found.")
-            if (category.isArchived && categoryId != existing.categoryId) {
-                return@withTransaction ExpenseWriteResult.Error("Cannot move entry to an archived category.")
-            }
-            val updated = existing.copy(
-                amountPaise = amountPaise,
-                title = trimmedTitle,
-                categoryId = categoryId,
-                paymentMethod = paymentMethod.name,
-                dateIso = MonthKey.formatIsoDate(date),
-                monthKey = MonthKey.fromDate(date).value,
-                note = note?.trim()?.takeIf { it.isNotEmpty() },
-                updatedAtEpochMs = System.currentTimeMillis(),
-            )
-            db.expenseDao().update(updated)
-            ExpenseWriteResult.Success(updated.toDomain())
         }
     }
 
-    override suspend fun deleteById(id: Long): ExpenseEntry? {
+    override suspend fun deleteById(id: Long): ExpenseEntry? = writeGate.withExclusiveAccess {
         val db = holder.requireOpenDatabase()
-        return db.withTransaction {
+        db.withTransaction {
             val existing = db.expenseDao().getById(id) ?: return@withTransaction null
             db.expenseDao().deleteById(id)
             existing.toDomain()
         }
     }
 
-    override suspend fun restoreExact(entry: ExpenseEntry): ExpenseWriteResult {
+    override suspend fun restoreExact(entry: ExpenseEntry): ExpenseWriteResult = writeGate.withExclusiveAccess {
         val db = holder.requireOpenDatabase()
-        return try {
+        try {
             db.withTransaction {
                 db.expenseDao().insertExact(entry.toEntity())
                 ExpenseWriteResult.Success(entry)
@@ -298,6 +308,7 @@ class ExpenseRepositoryImpl @Inject constructor(
 @Singleton
 class SettingsRepositoryImpl @Inject constructor(
     private val holder: OutflowDatabaseHolder,
+    private val writeGate: OutflowWriteGate,
 ) : SettingsRepository {
     override fun observe(): Flow<PortableSettings> =
         holder.requireOpenDatabase().portableSettingsDao().observe().map { entity ->
@@ -307,7 +318,7 @@ class SettingsRepositoryImpl @Inject constructor(
     override suspend fun get(): PortableSettings =
         holder.requireOpenDatabase().portableSettingsDao().get()?.toDomain() ?: PortableSettings()
 
-    override suspend fun update(transform: (PortableSettings) -> PortableSettings) {
+    override suspend fun update(transform: (PortableSettings) -> PortableSettings) = writeGate.withExclusiveAccess {
         val db = holder.requireOpenDatabase()
         db.withTransaction {
             val dao = db.portableSettingsDao()
