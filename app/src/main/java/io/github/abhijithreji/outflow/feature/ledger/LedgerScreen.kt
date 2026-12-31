@@ -88,6 +88,7 @@ fun LedgerScreen(
     month: MonthKey,
     entries: List<ExpenseEntry>,
     categories: List<Category>,
+    linkedExpenseIds: Set<Long> = emptySet(),
     showMalayalamLabels: Boolean,
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
@@ -308,6 +309,18 @@ fun LedgerScreen(
                                                         Text(
                                                             text = "Settlement",
                                                             style = MaterialTheme.typography.labelSmall,
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                        )
+                                                    }
+                                                } else if (entry.id in linkedExpenseIds) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(6.dp),
+                                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                                    ) {
+                                                        Text(
+                                                            text = "Linked",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                                         )
                                                     }

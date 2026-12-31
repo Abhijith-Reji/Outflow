@@ -40,18 +40,29 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import io.github.abhijithreji.outflow.core.designsystem.OutflowCard
 import io.github.abhijithreji.outflow.core.designsystem.OutflowEmptyState
 import io.github.abhijithreji.outflow.core.designsystem.OutflowWordmark
 import io.github.abhijithreji.outflow.core.time.MonthKey
+import io.github.abhijithreji.outflow.domain.model.CommitmentTemplate
 import io.github.abhijithreji.outflow.domain.model.ExpenseEntry
+import io.github.abhijithreji.outflow.domain.model.PaymentMethod
+import io.github.abhijithreji.outflow.domain.model.ScheduledPayment
+import io.github.abhijithreji.outflow.domain.repository.CommitmentWriteResult
 import io.github.abhijithreji.outflow.domain.repository.ExpenseWriteResult
+import io.github.abhijithreji.outflow.domain.repository.LinkedPaymentWriteResult
 import io.github.abhijithreji.outflow.feature.backup.BackupRestoreScreen
 import io.github.abhijithreji.outflow.feature.backup.BackupScreenMode
+import io.github.abhijithreji.outflow.feature.commitments.CommitmentDetailScreen
+import io.github.abhijithreji.outflow.feature.commitments.CommitmentFormSheet
+import io.github.abhijithreji.outflow.feature.commitments.CommitmentsScreen
+import io.github.abhijithreji.outflow.feature.commitments.PaymentActionSheet
 import io.github.abhijithreji.outflow.feature.home.HomeScreen
 import io.github.abhijithreji.outflow.feature.ledger.LedgerScreen
 import io.github.abhijithreji.outflow.feature.ledger.QuickAddSheet
@@ -73,6 +84,7 @@ enum class OutflowTab(
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_CATEGORIES = "settings/categories"
 private const val ROUTE_BACKUP = "settings/backup"
+private const val ROUTE_COMMITMENT_DETAIL = "commitments/{templateId}"
 
 @Composable
 fun OutflowNavHost(
@@ -91,6 +103,140 @@ fun OutflowNavHost(
     var editingEntry by remember { mutableStateOf<ExpenseEntry?>(null) }
     var isSavingEntry by remember { mutableStateOf(false) }
     var quickAddError by remember { mutableStateOf<String?>(null) }
+
+    var showCommitmentForm by remember { mutableStateOf(false) }
+    var editingTemplate by remember { mutableStateOf<CommitmentTemplate?>(null) }
+    var commitmentFormError by remember { mutableStateOf<String?>(null) }
+    var isSavingCommitment by remember { mutableStateOf(false) }
+
+    var activePaymentSheet by remember { mutableStateOf<Triple<CommitmentTemplate, ScheduledPayment, Boolean>?>(null) }
+    var paymentInitialMethod by remember { mutableStateOf(PaymentMethod.BANK_TRANSFER) }
+    var isSavingPayment by remember { mutableStateOf(false) }
+    var paymentError by remember { mutableStateOf<String?>(null) }
+
+    if (showCommitmentForm) {
+        val tPayments = editingTemplate?.let { tmpl -> uiState.allPayments.filter { it.templateId == tmpl.id } }.orEmpty()
+        CommitmentFormSheet(
+            categories = uiState.categories,
+            showMalayalamLabels = uiState.settings.showMalayalamLabels,
+            defaultDate = viewModel.today(),
+            editingTemplate = editingTemplate,
+            existingPayments = tPayments,
+            errorMessage = commitmentFormError,
+            isSaving = isSavingCommitment,
+            onDismiss = {
+                showCommitmentForm = false
+                editingTemplate = null
+                commitmentFormError = null
+            },
+            onCreate = { type, title, categoryId, institution, firstDue, cadence, intervalDays, dueDay, amountPaise, principal, rateBps, tenure, priorPaid, openingOverride, maturity ->
+                isSavingCommitment = true
+                commitmentFormError = null
+                scope.launch {
+                    val res = viewModel.createCommitment(
+                        type, title, categoryId, institution, firstDue, cadence, intervalDays, dueDay,
+                        amountPaise, principal, rateBps, tenure, priorPaid, openingOverride, maturity,
+                    )
+                    isSavingCommitment = false
+                    when (res) {
+                        is CommitmentWriteResult.Success -> {
+                            showCommitmentForm = false
+                            snackbarHostState.showSnackbar("Commitment created", duration = SnackbarDuration.Short)
+                        }
+                        is CommitmentWriteResult.Error -> commitmentFormError = res.message
+                    }
+                }
+            },
+            onUpdateExisting = { templateId, title, institution, newAmountPaise, newCadence, newDueDay, newInterval ->
+                isSavingCommitment = true
+                commitmentFormError = null
+                scope.launch {
+                    val res = viewModel.updateCommitment(templateId, title, institution, newAmountPaise, newCadence, newDueDay, newInterval)
+                    isSavingCommitment = false
+                    when (res) {
+                        is CommitmentWriteResult.Success -> {
+                            showCommitmentForm = false
+                            editingTemplate = null
+                            snackbarHostState.showSnackbar("Commitment updated", duration = SnackbarDuration.Short)
+                        }
+                        is CommitmentWriteResult.Error -> commitmentFormError = res.message
+                    }
+                }
+            },
+        )
+    }
+
+    activePaymentSheet?.let { (tmpl, payment, isEdit) ->
+        val tPayments = uiState.allPayments.filter { it.templateId == tmpl.id }
+        PaymentActionSheet(
+            template = tmpl,
+            payment = payment,
+            allTemplatePayments = tPayments,
+            isEditMode = isEdit,
+            initialMethod = paymentInitialMethod,
+            today = viewModel.today(),
+            isSaving = isSavingPayment,
+            errorMessage = paymentError,
+            onDismiss = {
+                activePaymentSheet = null
+                paymentError = null
+            },
+            onSubmit = { amountPaise, paidDate, method, principalPaise, interestPaise, isEstimated ->
+                if (isSavingPayment) return@PaymentActionSheet
+                isSavingPayment = true
+                paymentError = null
+                scope.launch {
+                    val res = if (isEdit) {
+                        viewModel.updateLinkedPayment(payment.id, amountPaise, paidDate, method, principalPaise, interestPaise, isEstimated)
+                    } else {
+                        viewModel.markDuePaid(payment.id, amountPaise, paidDate, method, principalPaise, interestPaise, isEstimated)
+                    }
+                    isSavingPayment = false
+                    when (res) {
+                        is LinkedPaymentWriteResult.Success -> {
+                            activePaymentSheet = null
+                            snackbarHostState.showSnackbar(
+                                if (isEdit) "Linked payment updated" else "Payment posted to Ledger",
+                                duration = SnackbarDuration.Short,
+                            )
+                        }
+                        is LinkedPaymentWriteResult.Error -> paymentError = res.message
+                        is LinkedPaymentWriteResult.Deleted -> Unit
+                    }
+                }
+            },
+            onDeleteLinked = if (isEdit) {
+                {
+                    if (!isSavingPayment) {
+                        isSavingPayment = true
+                        paymentError = null
+                        scope.launch {
+                            val res = viewModel.deleteLinkedPayment(payment.id)
+                            isSavingPayment = false
+                            when (res) {
+                                is LinkedPaymentWriteResult.Deleted -> {
+                                    activePaymentSheet = null
+                                    val action = snackbarHostState.showSnackbar(
+                                        message = "Payment deleted · due reopened",
+                                        actionLabel = "Undo",
+                                        duration = SnackbarDuration.Long,
+                                    )
+                                    if (action == SnackbarResult.ActionPerformed) {
+                                        val undoRes = viewModel.undoDeleteLinkedPayment(res.undoToken)
+                                        if (undoRes is LinkedPaymentWriteResult.Error) {
+                                            snackbarHostState.showSnackbar(undoRes.message, duration = SnackbarDuration.Short)
+                                        }
+                                    }
+                                }
+                                is LinkedPaymentWriteResult.Error -> paymentError = res.message
+                                is LinkedPaymentWriteResult.Success -> Unit
+                            }
+                        }
+                    }
+                }
+            } else null,
+        )
+    }
 
     if (showQuickAdd) {
         QuickAddSheet(
@@ -213,10 +359,15 @@ fun OutflowNavHost(
                 HomeScreen(
                     summary = uiState.monthlySummary,
                     showMalayalamLabels = uiState.settings.showMalayalamLabels,
+                    upcomingDues = uiState.upcomingDuesInMonth,
+                    earlierOverdueDues = uiState.earlierOverdueDues,
                     onPreviousMonth = viewModel::selectPreviousMonth,
                     onNextMonth = viewModel::selectNextMonth,
                     onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
                     onSaveSalary = viewModel::setSalaryForSelectedMonth,
+                    onOpenCommitment = { templateId ->
+                        navController.navigate("commitments/$templateId")
+                    },
                     onQuickAdd = {
                         editingEntry = null
                         quickAddError = null
@@ -230,6 +381,7 @@ fun OutflowNavHost(
                     month = uiState.selectedMonth,
                     entries = uiState.monthEntries,
                     categories = uiState.categories,
+                    linkedExpenseIds = uiState.linkedExpenseIds,
                     showMalayalamLabels = uiState.settings.showMalayalamLabels,
                     onPreviousMonth = viewModel::selectPreviousMonth,
                     onNextMonth = viewModel::selectNextMonth,
@@ -239,6 +391,16 @@ fun OutflowNavHost(
                         showQuickAdd = true
                     },
                     onEditEntry = { entry ->
+                        val linkedPayment = uiState.allPayments.firstOrNull { it.expenseId == entry.id }
+                        if (linkedPayment != null) {
+                            val tmpl = uiState.templates.firstOrNull { it.id == linkedPayment.templateId }
+                            if (tmpl != null) {
+                                paymentInitialMethod = entry.paymentMethod
+                                paymentError = null
+                                activePaymentSheet = Triple(tmpl, linkedPayment, true)
+                                return@LedgerScreen
+                            }
+                        }
                         editingEntry = entry
                         quickAddError = null
                         showQuickAdd = true
@@ -247,19 +409,82 @@ fun OutflowNavHost(
             }
 
             composable(OutflowTab.COMMITMENTS.route) {
-                OutflowEmptyState(
-                    title = "Commitments arrive in Phase 3",
-                    body = "Loan EMIs, recurring deposits, custom bills (Phase 3A), credit cards, gold loans, and local reminders (Phase 3B).",
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Default.CalendarMonth,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(40.dp),
-                        )
+                CommitmentsScreen(
+                    templates = uiState.templates,
+                    payments = uiState.allPayments,
+                    categories = uiState.categories,
+                    showMalayalamLabels = uiState.settings.showMalayalamLabels,
+                    today = viewModel.today(),
+                    onAddCommitment = {
+                        editingTemplate = null
+                        commitmentFormError = null
+                        showCommitmentForm = true
                     },
-                    modifier = Modifier.fillMaxSize(),
+                    onOpenDetail = { templateId ->
+                        navController.navigate("commitments/$templateId")
+                    },
+                    onMarkAsPaid = { tmpl, payment ->
+                        paymentInitialMethod = PaymentMethod.BANK_TRANSFER
+                        paymentError = null
+                        activePaymentSheet = Triple(tmpl, payment, false)
+                    },
                 )
+            }
+
+            composable(
+                route = ROUTE_COMMITMENT_DETAIL,
+                arguments = listOf(navArgument("templateId") { type = NavType.LongType }),
+            ) { entry ->
+                val templateId = entry.arguments?.getLong("templateId") ?: return@composable
+                val tmpl = uiState.templates.firstOrNull { it.id == templateId }
+                if (tmpl == null) {
+                    OutflowEmptyState(
+                        title = "Commitment not found",
+                        body = "It may have been deleted.",
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    val tPayments = uiState.allPayments.filter { it.templateId == templateId }
+                    CommitmentDetailScreen(
+                        template = tmpl,
+                        payments = tPayments,
+                        category = uiState.categories.firstOrNull { it.id == tmpl.categoryId },
+                        showMalayalamLabels = uiState.settings.showMalayalamLabels,
+                        today = viewModel.today(),
+                        onBack = { navController.popBackStack() },
+                        onEdit = {
+                            editingTemplate = tmpl
+                            commitmentFormError = null
+                            showCommitmentForm = true
+                        },
+                        onArchiveToggle = { archive -> viewModel.setCommitmentArchived(tmpl.id, archive) },
+                        onDeleteTemplate = {
+                            scope.launch {
+                                when (val res = viewModel.deleteUnusedTemplate(tmpl.id)) {
+                                    is CommitmentWriteResult.Success -> navController.popBackStack()
+                                    is CommitmentWriteResult.Error ->
+                                        snackbarHostState.showSnackbar(res.message, duration = SnackbarDuration.Short)
+                                }
+                            }
+                        },
+                        onMarkAsPaid = { payment ->
+                            paymentInitialMethod = PaymentMethod.BANK_TRANSFER
+                            paymentError = null
+                            activePaymentSheet = Triple(tmpl, payment, false)
+                        },
+                        onEditLinkedPayment = { payment ->
+                            scope.launch {
+                                val linkedExp = payment.expenseId?.let { viewModel.getExpenseById(it) }
+                                paymentInitialMethod = linkedExp?.paymentMethod ?: PaymentMethod.BANK_TRANSFER
+                                paymentError = null
+                                activePaymentSheet = Triple(tmpl, payment, true)
+                            }
+                        },
+                        onAdjustPendingAmount = { payment, newPaise ->
+                            viewModel.adjustPendingAmount(payment.id, newPaise)
+                        },
+                    )
+                }
             }
 
             composable(OutflowTab.REPORTS.route) {

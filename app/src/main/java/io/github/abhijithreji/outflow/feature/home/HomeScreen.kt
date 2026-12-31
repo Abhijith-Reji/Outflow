@@ -54,15 +54,23 @@ import io.github.abhijithreji.outflow.domain.accounting.CategoryCapSummary
 import io.github.abhijithreji.outflow.domain.accounting.MonthlySummary
 import io.github.abhijithreji.outflow.domain.model.CategoryType
 import io.github.abhijithreji.outflow.feature.settings.SalaryEditDialog
+import io.github.abhijithreji.outflow.navigation.HomeDueItem
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val HOME_DUE_DATE = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
 
 @Composable
 fun HomeScreen(
     summary: MonthlySummary,
     showMalayalamLabels: Boolean,
+    upcomingDues: List<HomeDueItem>,
+    earlierOverdueDues: List<HomeDueItem>,
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onOpenSettings: () -> Unit,
     onSaveSalary: (Long) -> Unit,
+    onOpenCommitment: (Long) -> Unit,
     onQuickAdd: () -> Unit,
 ) {
     var showSalaryDialog by remember { mutableStateOf(false) }
@@ -292,19 +300,92 @@ fun HomeScreen(
                     }
                 }
 
-                // Upcoming / Outside Safe to spend (Phase 3 preview)
+                // Upcoming dues included in Still due / Safe to spend
+                if (upcomingDues.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Upcoming this month (${upcomingDues.size})",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                    items(upcomingDues, key = { "up_${it.payment.id}" }) { item ->
+                        OutflowCard(modifier = Modifier.clickable { onOpenCommitment(item.template.id) }) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.template.title,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    )
+                                    Text(
+                                        text = "Due ${item.payment.dueDate.format(HOME_DUE_DATE)} · Included in Still due",
+                                        style = MaterialTheme.typography.bodySmall.tabularNums(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Text(
+                                    text = item.payment.amountPaise?.let(Money::formatInr) ?: "Unknown",
+                                    style = MaterialTheme.typography.titleSmall.tabularNums().copy(fontWeight = FontWeight.SemiBold),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Earlier overdue obligations outside Safe to spend
                 item {
                     OutflowCard {
-                        Text(
-                            text = "Upcoming & outside Safe to spend",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Outside Safe to spend",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                            if (earlierOverdueDues.isNotEmpty()) {
+                                Text(
+                                    text = Money.formatInr(summary.earlierOverduePaise),
+                                    style = MaterialTheme.typography.titleSmall.tabularNums().copy(fontWeight = FontWeight.Bold),
+                                    color = semantic.error,
+                                )
+                            }
+                        }
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Loan EMIs, RDs, custom bills (Phase 3A), card statements, and earlier overdue items (Phase 3B) will appear here.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        if (earlierOverdueDues.isEmpty()) {
+                            Text(
+                                text = "No earlier overdue obligations. Card cash dues arrive in Phase 3B.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            earlierOverdueDues.forEach { due ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onOpenCommitment(due.template.id) }
+                                        .padding(vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = "${due.template.title} (due ${due.payment.dueDate.format(HOME_DUE_DATE)})",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = semantic.error,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = due.payment.amountPaise?.let(Money::formatInr) ?: "Unknown",
+                                        style = MaterialTheme.typography.bodySmall.tabularNums(),
+                                        color = semantic.error,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
