@@ -1,10 +1,10 @@
-# Outflow
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/design/new-brand/outflow-logo-dark-bg.svg">
-  <source media="(prefers-color-scheme: light)" srcset="docs/design/new-brand/outflow-logo-light-bg.svg">
-  <img src="docs/design/new-brand/outflow-logo-light-bg.svg" alt="Outflow wordmark" width="220">
-</picture>
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/design/new-brand/outflow-logo-dark-bg.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/design/new-brand/outflow-logo-light-bg.svg">
+    <img src="docs/design/new-brand/outflow-logo-light-bg.svg" alt="Outflow" width="220">
+  </picture>
+</h1>
 
 An offline-first, encrypted Android expense tracker for India—built with Kotlin, Jetpack Compose, Room + SQLCipher, and INR accounting.
 
