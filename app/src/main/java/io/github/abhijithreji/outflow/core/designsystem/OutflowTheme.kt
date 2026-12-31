@@ -2,10 +2,61 @@ package io.github.abhijithreji.outflow.core.designsystem
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Density
+import io.github.abhijithreji.outflow.domain.model.FontScaleOption
+import io.github.abhijithreji.outflow.domain.model.ThemeMode
+
+@Immutable
+data class OutflowSemanticColors(
+    val savings: Color,
+    val savingsContainer: Color,
+    val onSavingsContainer: Color,
+    val warning: Color,
+    val warningContainer: Color,
+    val onWarningContainer: Color,
+    val error: Color,
+    val errorContainer: Color,
+    val onErrorContainer: Color,
+    val isDark: Boolean,
+)
+
+private val DarkSemanticColors = OutflowSemanticColors(
+    savings = Color(0xFF81C995),
+    savingsContainer = Color(0xFF163322),
+    onSavingsContainer = Color(0xFFC2E7CC),
+    warning = Color(0xFFF5BE62),
+    warningContainer = Color(0xFF382A0E),
+    onWarningContainer = Color(0xFFFFE0A3),
+    error = Color(0xFFF28B82),
+    errorContainer = Color(0xFF3D1C1B),
+    onErrorContainer = Color(0xFFFAD2CF),
+    isDark = true,
+)
+
+private val LightSemanticColors = OutflowSemanticColors(
+    savings = Color(0xFF146C2E),
+    savingsContainer = Color(0xFFD7F0DC),
+    onSavingsContainer = Color(0xFF073B17),
+    warning = Color(0xFF9A5B00),
+    warningContainer = Color(0xFFFEF1D6),
+    onWarningContainer = Color(0xFF4E2B00),
+    error = Color(0xFFB3261E),
+    errorContainer = Color(0xFFFCE8E6),
+    onErrorContainer = Color(0xFF601410),
+    isDark = false,
+)
+
+val LocalOutflowColors = compositionLocalOf { DarkSemanticColors }
 
 // Material 3 Neutral Charcoal + Calm Blue tokens aligned with Stitch DESIGN.md.
 private val DarkColorScheme = darkColorScheme(
@@ -70,13 +121,35 @@ private val LightColorScheme = lightColorScheme(
     outlineVariant = Color(0xFFD3D6DC),
 )
 
+fun TextStyle.tabularNums(): TextStyle = copy(fontFeatureSettings = "tnum")
+
+@Composable
+fun resolveIsDark(themeMode: ThemeMode): Boolean = when (themeMode) {
+    ThemeMode.DARK -> true
+    ThemeMode.LIGHT -> false
+    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+}
+
 @Composable
 fun OutflowTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    themeMode: ThemeMode = ThemeMode.DARK,
+    fontScaleOption: FontScaleOption = FontScaleOption.DEFAULT,
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
-        content = content,
+    val isDark = resolveIsDark(themeMode)
+    val baseDensity = LocalDensity.current
+    val scaledDensity = Density(
+        density = baseDensity.density,
+        fontScale = baseDensity.fontScale * fontScaleOption.scale,
     )
+    CompositionLocalProvider(
+        LocalOutflowColors provides if (isDark) DarkSemanticColors else LightSemanticColors,
+        LocalDensity provides scaledDensity,
+    ) {
+        MaterialTheme(
+            colorScheme = if (isDark) DarkColorScheme else LightColorScheme,
+            typography = Typography(),
+            content = content,
+        )
+    }
 }
