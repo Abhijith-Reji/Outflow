@@ -1,0 +1,699 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 2,
+    "identityHash": "737693c76ae9b2da84907f3578d74db7",
+    "entities": [
+      {
+        "tableName": "monthly_salaries",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`month_key` TEXT NOT NULL, `amount_paise` INTEGER NOT NULL, `updated_at_epoch_ms` INTEGER NOT NULL, PRIMARY KEY(`month_key`))",
+        "fields": [
+          {
+            "fieldPath": "monthKey",
+            "columnName": "month_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "amountPaise",
+            "columnName": "amount_paise",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtEpochMs",
+            "columnName": "updated_at_epoch_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "month_key"
+          ]
+        }
+      },
+      {
+        "tableName": "categories",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `malayalam_label` TEXT, `icon_key` TEXT NOT NULL, `color_hex` INTEGER NOT NULL, `cap_paise` INTEGER, `sort_order` INTEGER NOT NULL, `is_archived` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "type",
+            "columnName": "type",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "malayalamLabel",
+            "columnName": "malayalam_label",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "iconKey",
+            "columnName": "icon_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "colorHex",
+            "columnName": "color_hex",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "capPaise",
+            "columnName": "cap_paise",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "sortOrder",
+            "columnName": "sort_order",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isArchived",
+            "columnName": "is_archived",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_categories_type_is_archived_sort_order",
+            "unique": false,
+            "columnNames": [
+              "type",
+              "is_archived",
+              "sort_order"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_categories_type_is_archived_sort_order` ON `${TABLE_NAME}` (`type`, `is_archived`, `sort_order`)"
+          }
+        ]
+      },
+      {
+        "tableName": "expenses",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `amount_paise` INTEGER NOT NULL, `title` TEXT NOT NULL, `category_id` INTEGER NOT NULL, `kind` TEXT NOT NULL, `payment_method` TEXT NOT NULL, `date_iso` TEXT NOT NULL, `month_key` TEXT NOT NULL, `note` TEXT, `created_at_epoch_ms` INTEGER NOT NULL, `updated_at_epoch_ms` INTEGER NOT NULL, `opening_card_template_id` INTEGER, FOREIGN KEY(`category_id`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "amountPaise",
+            "columnName": "amount_paise",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "categoryId",
+            "columnName": "category_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "paymentMethod",
+            "columnName": "payment_method",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dateIso",
+            "columnName": "date_iso",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "monthKey",
+            "columnName": "month_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "note",
+            "columnName": "note",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "createdAtEpochMs",
+            "columnName": "created_at_epoch_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtEpochMs",
+            "columnName": "updated_at_epoch_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "openingCardTemplateId",
+            "columnName": "opening_card_template_id",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_expenses_category_id",
+            "unique": false,
+            "columnNames": [
+              "category_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_expenses_category_id` ON `${TABLE_NAME}` (`category_id`)"
+          },
+          {
+            "name": "index_expenses_month_key",
+            "unique": false,
+            "columnNames": [
+              "month_key"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_expenses_month_key` ON `${TABLE_NAME}` (`month_key`)"
+          },
+          {
+            "name": "index_expenses_date_iso",
+            "unique": false,
+            "columnNames": [
+              "date_iso"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_expenses_date_iso` ON `${TABLE_NAME}` (`date_iso`)"
+          },
+          {
+            "name": "index_expenses_opening_card_template_id",
+            "unique": true,
+            "columnNames": [
+              "opening_card_template_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_expenses_opening_card_template_id` ON `${TABLE_NAME}` (`opening_card_template_id`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "categories",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "category_id"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "portable_settings",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `theme_mode` TEXT NOT NULL, `font_scale` TEXT NOT NULL, `show_malayalam_labels` INTEGER NOT NULL, `reminders_enabled` INTEGER NOT NULL, `reminder_lead_days` INTEGER NOT NULL, `auto_lock_timeout_key` TEXT NOT NULL, `screenshot_blocking_enabled` INTEGER NOT NULL, `onboarding_completed` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "themeMode",
+            "columnName": "theme_mode",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fontScale",
+            "columnName": "font_scale",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "showMalayalamLabels",
+            "columnName": "show_malayalam_labels",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "remindersEnabled",
+            "columnName": "reminders_enabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reminderLeadDays",
+            "columnName": "reminder_lead_days",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "autoLockTimeoutKey",
+            "columnName": "auto_lock_timeout_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "screenshotBlockingEnabled",
+            "columnName": "screenshot_blocking_enabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "onboardingCompleted",
+            "columnName": "onboarding_completed",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "templates",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `type` TEXT NOT NULL, `title` TEXT NOT NULL, `category_id` INTEGER NOT NULL, `institution` TEXT, `first_tracked_date_iso` TEXT NOT NULL, `first_statement_month` TEXT, `schedule_anchor_date_iso` TEXT NOT NULL, `generation_boundary_date_iso` TEXT, `cadence` TEXT NOT NULL, `interval_days` INTEGER, `nominal_due_day` INTEGER, `nominal_statement_day` INTEGER, `amount_paise` INTEGER NOT NULL, `original_principal_paise` INTEGER, `annual_rate_bps` INTEGER, `tenure_months` INTEGER, `prior_paid_count` INTEGER NOT NULL, `opening_principal_override_paise` INTEGER, `prior_principal_paid_paise` INTEGER, `prior_interest_paid_paise` INTEGER, `maturity_date_iso` TEXT, `renewal_count` INTEGER NOT NULL, `status` TEXT NOT NULL, `created_at_epoch_ms` INTEGER NOT NULL, `updated_at_epoch_ms` INTEGER NOT NULL, FOREIGN KEY(`category_id`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "type",
+            "columnName": "type",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "categoryId",
+            "columnName": "category_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "institution",
+            "columnName": "institution",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "firstTrackedDateIso",
+            "columnName": "first_tracked_date_iso",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "firstStatementMonth",
+            "columnName": "first_statement_month",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "scheduleAnchorDateIso",
+            "columnName": "schedule_anchor_date_iso",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "generationBoundaryDateIso",
+            "columnName": "generation_boundary_date_iso",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "cadence",
+            "columnName": "cadence",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "intervalDays",
+            "columnName": "interval_days",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "nominalDueDay",
+            "columnName": "nominal_due_day",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "nominalStatementDay",
+            "columnName": "nominal_statement_day",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "amountPaise",
+            "columnName": "amount_paise",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "originalPrincipalPaise",
+            "columnName": "original_principal_paise",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "annualRateBps",
+            "columnName": "annual_rate_bps",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "tenureMonths",
+            "columnName": "tenure_months",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "priorPaidCount",
+            "columnName": "prior_paid_count",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "openingPrincipalOverridePaise",
+            "columnName": "opening_principal_override_paise",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "priorPrincipalPaidPaise",
+            "columnName": "prior_principal_paid_paise",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "priorInterestPaidPaise",
+            "columnName": "prior_interest_paid_paise",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "maturityDateIso",
+            "columnName": "maturity_date_iso",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "renewalCount",
+            "columnName": "renewal_count",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAtEpochMs",
+            "columnName": "created_at_epoch_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtEpochMs",
+            "columnName": "updated_at_epoch_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_templates_category_id",
+            "unique": false,
+            "columnNames": [
+              "category_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_templates_category_id` ON `${TABLE_NAME}` (`category_id`)"
+          },
+          {
+            "name": "index_templates_status_type",
+            "unique": false,
+            "columnNames": [
+              "status",
+              "type"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_templates_status_type` ON `${TABLE_NAME}` (`status`, `type`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "categories",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "category_id"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "payments",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `template_id` INTEGER NOT NULL, `occurrence_key` TEXT NOT NULL, `installment_number` INTEGER, `card_statement_month` TEXT, `due_date_iso` TEXT NOT NULL, `paid_date_iso` TEXT, `amount_paise` INTEGER, `principal_paise` INTEGER, `interest_paise` INTEGER, `is_estimated` INTEGER NOT NULL, `is_overridden` INTEGER NOT NULL, `status` TEXT NOT NULL, `expense_id` INTEGER, `parent_interest_payment_id` INTEGER, `created_at_epoch_ms` INTEGER NOT NULL, `updated_at_epoch_ms` INTEGER NOT NULL, FOREIGN KEY(`template_id`) REFERENCES `templates`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT , FOREIGN KEY(`expense_id`) REFERENCES `expenses`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL , FOREIGN KEY(`parent_interest_payment_id`) REFERENCES `payments`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "templateId",
+            "columnName": "template_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "occurrenceKey",
+            "columnName": "occurrence_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "installmentNumber",
+            "columnName": "installment_number",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "cardStatementMonth",
+            "columnName": "card_statement_month",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "dueDateIso",
+            "columnName": "due_date_iso",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "paidDateIso",
+            "columnName": "paid_date_iso",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "amountPaise",
+            "columnName": "amount_paise",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "principalPaise",
+            "columnName": "principal_paise",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "interestPaise",
+            "columnName": "interest_paise",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "isEstimated",
+            "columnName": "is_estimated",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isOverridden",
+            "columnName": "is_overridden",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "expenseId",
+            "columnName": "expense_id",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "parentInterestPaymentId",
+            "columnName": "parent_interest_payment_id",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "createdAtEpochMs",
+            "columnName": "created_at_epoch_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtEpochMs",
+            "columnName": "updated_at_epoch_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_payments_template_id_occurrence_key",
+            "unique": true,
+            "columnNames": [
+              "template_id",
+              "occurrence_key"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_payments_template_id_occurrence_key` ON `${TABLE_NAME}` (`template_id`, `occurrence_key`)"
+          },
+          {
+            "name": "index_payments_template_id_due_date_iso",
+            "unique": false,
+            "columnNames": [
+              "template_id",
+              "due_date_iso"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_payments_template_id_due_date_iso` ON `${TABLE_NAME}` (`template_id`, `due_date_iso`)"
+          },
+          {
+            "name": "index_payments_status_due_date_iso",
+            "unique": false,
+            "columnNames": [
+              "status",
+              "due_date_iso"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_payments_status_due_date_iso` ON `${TABLE_NAME}` (`status`, `due_date_iso`)"
+          },
+          {
+            "name": "index_payments_expense_id",
+            "unique": true,
+            "columnNames": [
+              "expense_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_payments_expense_id` ON `${TABLE_NAME}` (`expense_id`)"
+          },
+          {
+            "name": "index_payments_parent_interest_payment_id",
+            "unique": false,
+            "columnNames": [
+              "parent_interest_payment_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_payments_parent_interest_payment_id` ON `${TABLE_NAME}` (`parent_interest_payment_id`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "templates",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "template_id"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          },
+          {
+            "table": "expenses",
+            "onDelete": "SET NULL",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "expense_id"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          },
+          {
+            "table": "payments",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "parent_interest_payment_id"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '737693c76ae9b2da84907f3578d74db7')"
+    ]
+  }
+}

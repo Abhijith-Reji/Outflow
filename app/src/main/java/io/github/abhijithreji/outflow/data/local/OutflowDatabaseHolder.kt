@@ -51,6 +51,7 @@ class OutflowDatabaseHolder @Inject constructor(
                             dbFile.absolutePath,
                         )
                             .openHelperFactory(SupportOpenHelperFactory(passphrase.copyOf()))
+                            .addMigrations(OutflowDatabase.MIGRATION_1_2)
                             .addCallback(OutflowDatabase.callback())
                             .build()
                         // Verify open & passphrase right away so corrupt/wrong key triggers recovery cleanly.
@@ -112,6 +113,7 @@ class OutflowDatabaseHolder @Inject constructor(
                             dbFile.absolutePath,
                         )
                             .openHelperFactory(SupportOpenHelperFactory(passphrase.copyOf()))
+                            .addMigrations(OutflowDatabase.MIGRATION_1_2)
                             .addCallback(OutflowDatabase.callback())
                             .build()
                         db.openHelper.writableDatabase

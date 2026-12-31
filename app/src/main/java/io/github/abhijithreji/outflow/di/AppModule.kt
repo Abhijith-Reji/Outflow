@@ -8,10 +8,12 @@ import dagger.hilt.components.SingletonComponent
 import io.github.abhijithreji.outflow.core.time.DateProvider
 import io.github.abhijithreji.outflow.core.time.SystemDateProvider
 import io.github.abhijithreji.outflow.data.repository.CategoryRepositoryImpl
+import io.github.abhijithreji.outflow.data.repository.CommitmentRepositoryImpl
 import io.github.abhijithreji.outflow.data.repository.ExpenseRepositoryImpl
 import io.github.abhijithreji.outflow.data.repository.SalaryRepositoryImpl
 import io.github.abhijithreji.outflow.data.repository.SettingsRepositoryImpl
 import io.github.abhijithreji.outflow.domain.repository.CategoryRepository
+import io.github.abhijithreji.outflow.domain.repository.CommitmentRepository
 import io.github.abhijithreji.outflow.domain.repository.ExpenseRepository
 import io.github.abhijithreji.outflow.domain.repository.SalaryRepository
 import io.github.abhijithreji.outflow.domain.repository.SettingsRepository
@@ -35,6 +37,10 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindSettingsRepository(impl: SettingsRepositoryImpl): SettingsRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindCommitmentRepository(impl: CommitmentRepositoryImpl): CommitmentRepository
 }
 
 @Module

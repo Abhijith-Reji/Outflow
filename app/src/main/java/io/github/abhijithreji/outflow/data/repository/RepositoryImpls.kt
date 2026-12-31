@@ -78,12 +78,16 @@ class CategoryRepositoryImpl @Inject constructor(
     override fun observeActive(): Flow<List<Category>> =
         holder.requireOpenDatabase().categoryDao().observeActive().map { rows -> rows.map { it.toDomain() } }
 
-    override suspend fun getReferencedCategoryIds(): Set<Long> =
-        holder.requireOpenDatabase().expenseDao().getReferencedCategoryIds().toSet()
+    override suspend fun getReferencedCategoryIds(): Set<Long> {
+        val db = holder.requireOpenDatabase()
+        return db.expenseDao().getReferencedCategoryIds().toSet() +
+            db.commitmentTemplateDao().getReferencedCategoryIds().toSet()
+    }
 
     override suspend fun isReferenced(categoryId: Long): Boolean {
         val db = holder.requireOpenDatabase()
-        return db.expenseDao().countByCategory(categoryId) > 0
+        return db.expenseDao().countByCategory(categoryId) > 0 ||
+            db.commitmentTemplateDao().countByCategory(categoryId) > 0
     }
 
     override suspend fun hasDuplicateActiveName(
@@ -137,10 +141,11 @@ class CategoryRepositoryImpl @Inject constructor(
                 } else {
                     val existing = catDao.getById(id)
                         ?: return@withTransaction CategoryWriteResult.Error("Category not found.")
-                    val referenced = db.expenseDao().countByCategory(id) > 0
+                    val referenced = db.expenseDao().countByCategory(id) > 0 ||
+                        db.commitmentTemplateDao().countByCategory(id) > 0
                     if (referenced && existing.type != type.name) {
                         return@withTransaction CategoryWriteResult.Error(
-                            "Cannot change category type once referenced by ledger entries.",
+                            "Cannot change category type once referenced by ledger entries or commitments.",
                         )
                     }
                     catDao.update(
@@ -178,7 +183,9 @@ class CategoryRepositoryImpl @Inject constructor(
     override suspend fun deleteUnused(categoryId: Long): CategoryWriteResult = writeGate.withExclusiveAccess {
         val db = holder.requireOpenDatabase()
         db.withTransaction {
-            if (db.expenseDao().countByCategory(categoryId) > 0) {
+            if (db.expenseDao().countByCategory(categoryId) > 0 ||
+                db.commitmentTemplateDao().countByCategory(categoryId) > 0
+            ) {
                 return@withTransaction CategoryWriteResult.Error(
                     "Referenced categories cannot be deleted. Archive it to preserve history.",
                 )
@@ -259,6 +266,9 @@ class ExpenseRepositoryImpl @Inject constructor(
             db.withTransaction {
                 val existing = db.expenseDao().getById(id)
                     ?: return@withTransaction ExpenseWriteResult.Error("Entry not found.")
+                if (db.scheduledPaymentDao().getByExpenseId(id) != null) {
+                    return@withTransaction ExpenseWriteResult.Error("Edit this linked payment from its commitment editor.")
+                }
                 if (existing.kind != EntryKind.STANDARD.name) {
                     return@withTransaction ExpenseWriteResult.Error("Settlement entries must be edited from their card statement.")
                 }
@@ -286,6 +296,9 @@ class ExpenseRepositoryImpl @Inject constructor(
     override suspend fun deleteById(id: Long): ExpenseEntry? = writeGate.withExclusiveAccess {
         val db = holder.requireOpenDatabase()
         db.withTransaction {
+            if (db.scheduledPaymentDao().getByExpenseId(id) != null) {
+                return@withTransaction null
+            }
             val existing = db.expenseDao().getById(id) ?: return@withTransaction null
             db.expenseDao().deleteById(id)
             existing.toDomain()
