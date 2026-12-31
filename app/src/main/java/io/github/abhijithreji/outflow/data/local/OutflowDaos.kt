@@ -71,6 +71,9 @@ interface ExpenseDao {
     @Query("SELECT COUNT(*) FROM expenses WHERE category_id = :categoryId")
     suspend fun countByCategory(categoryId: Long): Int
 
+    @Query("SELECT DISTINCT category_id FROM expenses")
+    suspend fun getReferencedCategoryIds(): List<Long>
+
     @Insert
     suspend fun insert(entity: ExpenseEntity): Long
 

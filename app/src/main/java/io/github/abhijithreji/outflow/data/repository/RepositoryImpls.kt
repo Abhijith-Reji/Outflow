@@ -75,6 +75,9 @@ class CategoryRepositoryImpl @Inject constructor(
     override fun observeActive(): Flow<List<Category>> =
         holder.requireOpenDatabase().categoryDao().observeActive().map { rows -> rows.map { it.toDomain() } }
 
+    override suspend fun getReferencedCategoryIds(): Set<Long> =
+        holder.requireOpenDatabase().expenseDao().getReferencedCategoryIds().toSet()
+
     override suspend fun isReferenced(categoryId: Long): Boolean {
         val db = holder.requireOpenDatabase()
         return db.expenseDao().countByCategory(categoryId) > 0

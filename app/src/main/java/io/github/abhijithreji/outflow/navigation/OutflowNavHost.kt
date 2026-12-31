@@ -1,5 +1,8 @@
 package io.github.abhijithreji.outflow.navigation
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -197,6 +200,10 @@ fun OutflowNavHost(
             navController = navController,
             startDestination = OutflowTab.HOME.route,
             modifier = Modifier.padding(innerPadding),
+            enterTransition = { fadeIn(animationSpec = tween(120)) },
+            exitTransition = { fadeOut(animationSpec = tween(120)) },
+            popEnterTransition = { fadeIn(animationSpec = tween(120)) },
+            popExitTransition = { fadeOut(animationSpec = tween(120)) },
         ) {
             composable(OutflowTab.HOME.route) {
                 HomeScreen(
@@ -287,7 +294,7 @@ fun OutflowNavHost(
                 CategoriesScreen(
                     categories = uiState.categories,
                     onBack = { navController.popBackStack() },
-                    checkReferenced = viewModel::isCategoryReferenced,
+                    loadReferencedIds = viewModel::getReferencedCategoryIds,
                     checkDuplicateActive = viewModel::hasDuplicateActiveCategory,
                     onSave = viewModel::saveCategory,
                     onSetArchived = viewModel::setCategoryArchived,

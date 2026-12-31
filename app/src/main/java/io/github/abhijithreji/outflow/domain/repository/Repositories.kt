@@ -24,6 +24,7 @@ sealed interface CategoryWriteResult {
 interface CategoryRepository {
     fun observeAll(): Flow<List<Category>>
     fun observeActive(): Flow<List<Category>>
+    suspend fun getReferencedCategoryIds(): Set<Long>
     suspend fun isReferenced(categoryId: Long): Boolean
     suspend fun hasDuplicateActiveName(type: CategoryType, name: String, excludeId: Long? = null): Boolean
     suspend fun save(

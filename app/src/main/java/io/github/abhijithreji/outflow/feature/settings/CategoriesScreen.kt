@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -80,7 +81,7 @@ import io.github.abhijithreji.outflow.domain.repository.CategoryWriteResult
 fun CategoriesScreen(
     categories: List<Category>,
     onBack: () -> Unit,
-    checkReferenced: suspend (Long) -> Boolean,
+    loadReferencedIds: suspend () -> Set<Long>,
     checkDuplicateActive: suspend (CategoryType, String, Long?) -> Boolean,
     onSave: suspend (
         id: Long?,
@@ -101,11 +102,7 @@ fun CategoriesScreen(
     var referencedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
 
     LaunchedEffect(categories) {
-        val refs = mutableSetOf<Long>()
-        for (cat in categories) {
-            if (checkReferenced(cat.id)) refs.add(cat.id)
-        }
-        referencedIds = refs
+        referencedIds = loadReferencedIds()
     }
 
     val visible = remember(categories, showArchived) {
@@ -127,8 +124,10 @@ fun CategoriesScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                 ),

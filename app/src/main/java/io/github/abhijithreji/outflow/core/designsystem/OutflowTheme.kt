@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -64,10 +65,10 @@ private val DarkColorScheme = darkColorScheme(
     onPrimary = Color(0xFF062E6F),
     primaryContainer = Color(0xFF1F3A60),
     onPrimaryContainer = Color(0xFFD3E3FD),
-    secondary = Color(0xFF81C995),
-    onSecondary = Color(0xFF062E14),
-    secondaryContainer = Color(0xFF163322),
-    onSecondaryContainer = Color(0xFFC2E7CC),
+    secondary = Color(0xFFB4C5E4),
+    onSecondary = Color(0xFF142947),
+    secondaryContainer = Color(0xFF1F3A60),
+    onSecondaryContainer = Color(0xFFD3E3FD),
     tertiary = Color(0xFFF5BE62),
     onTertiary = Color(0xFF2E1B00),
     tertiaryContainer = Color(0xFF382A0E),
@@ -95,10 +96,10 @@ private val LightColorScheme = lightColorScheme(
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFD3E3FD),
     onPrimaryContainer = Color(0xFF041E49),
-    secondary = Color(0xFF146C2E),
+    secondary = Color(0xFF3E5F90),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFD7F0DC),
-    onSecondaryContainer = Color(0xFF073B17),
+    secondaryContainer = Color(0xFFD3E3FD),
+    onSecondaryContainer = Color(0xFF041E49),
     tertiary = Color(0xFF9A5B00),
     onTertiary = Color(0xFFFFFFFF),
     tertiaryContainer = Color(0xFFFEF1D6),
@@ -138,10 +139,12 @@ fun OutflowTheme(
 ) {
     val isDark = resolveIsDark(themeMode)
     val baseDensity = LocalDensity.current
-    val scaledDensity = Density(
-        density = baseDensity.density,
-        fontScale = baseDensity.fontScale * fontScaleOption.scale,
-    )
+    val scaledDensity = remember(baseDensity.density, baseDensity.fontScale, fontScaleOption) {
+        Density(
+            density = baseDensity.density,
+            fontScale = baseDensity.fontScale * fontScaleOption.scale,
+        )
+    }
     CompositionLocalProvider(
         LocalOutflowColors provides if (isDark) DarkSemanticColors else LightSemanticColors,
         LocalDensity provides scaledDensity,

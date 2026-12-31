@@ -38,7 +38,7 @@ sealed interface DatabaseKeyResult {
  */
 @Singleton
 class DatabaseKeyManager @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
 ) {
     private val secureRandom = SecureRandom()
 

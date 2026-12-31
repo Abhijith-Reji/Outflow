@@ -25,7 +25,7 @@ sealed interface DatabaseOpenState {
  */
 @Singleton
 class OutflowDatabaseHolder @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
     private val keyManager: DatabaseKeyManager,
 ) {
     private val mutex = Mutex()

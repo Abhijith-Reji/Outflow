@@ -23,6 +23,7 @@ import io.github.abhijithreji.outflow.domain.repository.ExpenseRepository
 import io.github.abhijithreji.outflow.domain.repository.ExpenseWriteResult
 import io.github.abhijithreji.outflow.domain.repository.SalaryRepository
 import io.github.abhijithreji.outflow.domain.repository.SettingsRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -48,21 +50,15 @@ data class AppRootUiState(
     val salaries: List<MonthlySalary> = emptyList(),
     val categories: List<Category> = emptyList(),
     val monthEntries: List<ExpenseEntry> = emptyList(),
-) {
-    val selectedSalaryPaise: Long?
-        get() = MonthlySummaryCalculator.resolveSalaryPaise(selectedMonth, salaries)
-
-    val activeCategoryCount: Int
-        get() = categories.count { !it.isArchived }
-
-    val monthlySummary: MonthlySummary
-        get() = MonthlySummaryCalculator.calculate(
-            month = selectedMonth,
-            salaryPaise = selectedSalaryPaise,
-            entries = monthEntries,
-            categoriesById = categories.associateBy { it.id },
-        )
-}
+    val selectedSalaryPaise: Long? = null,
+    val activeCategoryCount: Int = 0,
+    val monthlySummary: MonthlySummary = MonthlySummaryCalculator.calculate(
+        month = selectedMonth,
+        salaryPaise = null,
+        entries = emptyList(),
+        categoriesById = emptyMap(),
+    ),
+)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -101,6 +97,13 @@ class AppRootViewModel @Inject constructor(
                         _selectedMonth,
                         entriesFlow,
                     ) { settings, salaries, categories, month, entries ->
+                        val salaryPaise = MonthlySummaryCalculator.resolveSalaryPaise(month, salaries)
+                        val summary = MonthlySummaryCalculator.calculate(
+                            month = month,
+                            salaryPaise = salaryPaise,
+                            entries = entries,
+                            categoriesById = categories.associateBy { it.id },
+                        )
                         AppRootUiState(
                             startupState = AppStartupState.Ready,
                             settings = settings,
@@ -108,8 +111,11 @@ class AppRootViewModel @Inject constructor(
                             salaries = salaries,
                             categories = categories,
                             monthEntries = entries,
+                            selectedSalaryPaise = salaryPaise,
+                            activeCategoryCount = categories.count { !it.isArchived },
+                            monthlySummary = summary,
                         )
-                    }.collect { combined ->
+                    }.flowOn(Dispatchers.Default).collect { combined ->
                         _uiState.value = combined
                     }
                 }
@@ -198,6 +204,9 @@ class AppRootViewModel @Inject constructor(
     suspend fun undoDeleteExpense(entry: ExpenseEntry): ExpenseWriteResult = viewModelScope.async {
         expenseRepository.restoreExact(entry)
     }.await()
+
+    suspend fun getReferencedCategoryIds(): Set<Long> =
+        categoryRepository.getReferencedCategoryIds()
 
     suspend fun isCategoryReferenced(categoryId: Long): Boolean =
         categoryRepository.isReferenced(categoryId)
