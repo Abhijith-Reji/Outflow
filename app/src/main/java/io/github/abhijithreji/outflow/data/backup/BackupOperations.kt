@@ -98,13 +98,18 @@ class BackupOperations @Inject constructor(
                 try {
                     db.withTransaction {
                         // Reverse dependency order delete.
+                        db.scheduledPaymentDao().deleteAll()
                         db.expenseDao().deleteAll()
+                        db.commitmentTemplateDao().deleteAll()
                         db.categoryDao().deleteAll()
                         db.monthlySalaryDao().deleteAll()
 
-                        // Dependency order insert (preserves imported IDs; SQLite advances sequences).
+                        // Dependency order insert (parents inserted before self-referencing children).
                         db.categoryDao().insertAllExact(validated.categories.map { it.toEntity() })
+                        db.commitmentTemplateDao().insertAllExact(validated.templates.map { it.toEntity() })
                         db.expenseDao().insertAllExact(validated.expenses.map { it.toEntity() })
+                        val orderedPayments = validated.payments.sortedBy { if (it.parentInterestPaymentId == null) 0 else 1 }
+                        db.scheduledPaymentDao().insertAllExact(orderedPayments.map { it.toEntity() })
                         db.monthlySalaryDao().insertAllExact(validated.salaries.map { it.toEntity() })
 
                         // Restore portable settings in the exact same transaction.
@@ -135,11 +140,16 @@ class BackupOperations @Inject constructor(
 
                 try {
                     reopened.withTransaction {
+                        reopened.scheduledPaymentDao().deleteAll()
                         reopened.expenseDao().deleteAll()
+                        reopened.commitmentTemplateDao().deleteAll()
                         reopened.categoryDao().deleteAll()
                         reopened.monthlySalaryDao().deleteAll()
                         reopened.categoryDao().insertAllExact(validated.categories.map { it.toEntity() })
+                        reopened.commitmentTemplateDao().insertAllExact(validated.templates.map { it.toEntity() })
                         reopened.expenseDao().insertAllExact(validated.expenses.map { it.toEntity() })
+                        val orderedPayments = validated.payments.sortedBy { if (it.parentInterestPaymentId == null) 0 else 1 }
+                        reopened.scheduledPaymentDao().insertAllExact(orderedPayments.map { it.toEntity() })
                         reopened.monthlySalaryDao().insertAllExact(validated.salaries.map { it.toEntity() })
                         reopened.portableSettingsDao().upsert(validated.portableSettings.toEntity())
                     }
@@ -168,7 +178,9 @@ class BackupOperations @Inject constructor(
 
                 try {
                     db.withTransaction {
+                        db.scheduledPaymentDao().deleteAll()
                         db.expenseDao().deleteAll()
+                        db.commitmentTemplateDao().deleteAll()
                         db.categoryDao().deleteAll()
                         db.monthlySalaryDao().deleteAll()
 
@@ -213,14 +225,18 @@ class BackupOperations @Inject constructor(
         db.withTransaction {
             val salaries = db.monthlySalaryDao().getAll().map { it.toDomain() }
             val categories = db.categoryDao().getAll().map { it.toDomain() }
+            val templates = db.commitmentTemplateDao().getAll().map { it.toDomain() }
             val expenses = db.expenseDao().getAll().map { it.toDomain() }
+            val payments = db.scheduledPaymentDao().getAll().map { it.toDomain() }
             val settings = db.portableSettingsDao().get()?.toDomain() ?: PortableSettings()
             BackupCodec.buildPayload(
                 appVersion = BuildConfig.VERSION_NAME,
                 exportedAtUtc = Instant.now(),
                 salaries = salaries,
                 categories = categories,
+                templates = templates,
                 expenses = expenses,
+                payments = payments,
                 portableSettings = settings,
             )
         }
@@ -235,6 +251,8 @@ class BackupOperations @Inject constructor(
         internal fun hasExistingUserData(payload: BackupPayloadDto): Boolean {
             val records = payload.records
             return records.expenses.isNotEmpty() ||
+                records.templates.isNotEmpty() ||
+                records.payments.isNotEmpty() ||
                 records.monthlySalaries.isNotEmpty() ||
                 records.portableSettings.onboardingCompleted ||
                 records.categories.size > StarterCategories.all.size

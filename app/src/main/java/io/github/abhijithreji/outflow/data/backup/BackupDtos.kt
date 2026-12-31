@@ -1,9 +1,11 @@
 package io.github.abhijithreji.outflow.data.backup
 
 import io.github.abhijithreji.outflow.domain.model.Category
+import io.github.abhijithreji.outflow.domain.model.CommitmentTemplate
 import io.github.abhijithreji.outflow.domain.model.ExpenseEntry
 import io.github.abhijithreji.outflow.domain.model.MonthlySalary
 import io.github.abhijithreji.outflow.domain.model.PortableSettings
+import io.github.abhijithreji.outflow.domain.model.ScheduledPayment
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -12,7 +14,8 @@ object BackupConstants {
     const val ENCRYPTED_MAGIC = "OUTFLOW_ETBACKUP"
     const val CURRENT_FORMAT_VERSION = 1
     const val CURRENT_ENVELOPE_VERSION = 1
-    const val CURRENT_DATA_SCHEMA_VERSION = 1
+    const val MIN_DATA_SCHEMA_VERSION = 1
+    const val CURRENT_DATA_SCHEMA_VERSION = 2
 
     const val KDF_ALGORITHM = "PBKDF2WithHmacSHA256"
     const val KDF_ITERATIONS_V1 = 600_000
@@ -27,7 +30,9 @@ object BackupConstants {
     const val MAX_BACKUP_BYTES = 20 * 1024 * 1024
     const val MAX_SALARIES = 2_400
     const val MAX_CATEGORIES = 1_000
+    const val MAX_TEMPLATES = 1_000
     const val MAX_EXPENSES = 200_000
+    const val MAX_PAYMENTS = 200_000
 }
 
 enum class BackupFormat(val label: String) {
@@ -63,7 +68,9 @@ data class ValidatedBackup(
     val preview: BackupPreview,
     val salaries: List<MonthlySalary>,
     val categories: List<Category>,
+    val templates: List<CommitmentTemplate> = emptyList(),
     val expenses: List<ExpenseEntry>,
+    val payments: List<ScheduledPayment> = emptyList(),
     val portableSettings: PortableSettings,
 )
 
@@ -103,8 +110,61 @@ data class BackupPayloadDto(
 data class BackupRecordsDto(
     @SerialName("monthly_salaries") val monthlySalaries: List<BackupMonthlySalaryDto>,
     @SerialName("categories") val categories: List<BackupCategoryDto>,
+    @SerialName("templates") val templates: List<BackupTemplateDto> = emptyList(),
     @SerialName("expenses") val expenses: List<BackupExpenseDto>,
+    @SerialName("payments") val payments: List<BackupPaymentDto> = emptyList(),
     @SerialName("portable_settings") val portableSettings: BackupPortableSettingsDto,
+)
+
+@Serializable
+data class BackupTemplateDto(
+    @SerialName("id") val id: Long,
+    @SerialName("type") val type: String,
+    @SerialName("title") val title: String,
+    @SerialName("category_id") val categoryId: Long,
+    @SerialName("institution") val institution: String? = null,
+    @SerialName("first_tracked_date_iso") val firstTrackedDateIso: String,
+    @SerialName("first_statement_month") val firstStatementMonth: String? = null,
+    @SerialName("schedule_anchor_date_iso") val scheduleAnchorDateIso: String,
+    @SerialName("generation_boundary_date_iso") val generationBoundaryDateIso: String? = null,
+    @SerialName("cadence") val cadence: String,
+    @SerialName("interval_days") val intervalDays: Int? = null,
+    @SerialName("nominal_due_day") val nominalDueDay: Int? = null,
+    @SerialName("nominal_statement_day") val nominalStatementDay: Int? = null,
+    @SerialName("amount_paise") val amountPaise: Long,
+    @SerialName("original_principal_paise") val originalPrincipalPaise: Long? = null,
+    @SerialName("annual_rate_bps") val annualRateBps: Int? = null,
+    @SerialName("tenure_months") val tenureMonths: Int? = null,
+    @SerialName("prior_paid_count") val priorPaidCount: Int,
+    @SerialName("opening_principal_override_paise") val openingPrincipalOverridePaise: Long? = null,
+    @SerialName("prior_principal_paid_paise") val priorPrincipalPaidPaise: Long? = null,
+    @SerialName("prior_interest_paid_paise") val priorInterestPaidPaise: Long? = null,
+    @SerialName("maturity_date_iso") val maturityDateIso: String? = null,
+    @SerialName("renewal_count") val renewalCount: Int = 0,
+    @SerialName("status") val status: String,
+    @SerialName("created_at_epoch_ms") val createdAtEpochMs: Long,
+    @SerialName("updated_at_epoch_ms") val updatedAtEpochMs: Long,
+)
+
+@Serializable
+data class BackupPaymentDto(
+    @SerialName("id") val id: Long,
+    @SerialName("template_id") val templateId: Long,
+    @SerialName("occurrence_key") val occurrenceKey: String,
+    @SerialName("installment_number") val installmentNumber: Int? = null,
+    @SerialName("card_statement_month") val cardStatementMonth: String? = null,
+    @SerialName("due_date_iso") val dueDateIso: String,
+    @SerialName("paid_date_iso") val paidDateIso: String? = null,
+    @SerialName("amount_paise") val amountPaise: Long? = null,
+    @SerialName("principal_paise") val principalPaise: Long? = null,
+    @SerialName("interest_paise") val interestPaise: Long? = null,
+    @SerialName("is_estimated") val isEstimated: Boolean = false,
+    @SerialName("is_overridden") val isOverridden: Boolean = false,
+    @SerialName("status") val status: String,
+    @SerialName("expense_id") val expenseId: Long? = null,
+    @SerialName("parent_interest_payment_id") val parentInterestPaymentId: Long? = null,
+    @SerialName("created_at_epoch_ms") val createdAtEpochMs: Long,
+    @SerialName("updated_at_epoch_ms") val updatedAtEpochMs: Long,
 )
 
 @Serializable

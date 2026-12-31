@@ -3,12 +3,17 @@ package io.github.abhijithreji.outflow.data.backup
 import io.github.abhijithreji.outflow.core.time.MonthKey
 import io.github.abhijithreji.outflow.domain.model.Category
 import io.github.abhijithreji.outflow.domain.model.CategoryType
+import io.github.abhijithreji.outflow.domain.model.CommitmentTemplate
+import io.github.abhijithreji.outflow.domain.model.CommitmentType
 import io.github.abhijithreji.outflow.domain.model.EntryKind
 import io.github.abhijithreji.outflow.domain.model.ExpenseEntry
 import io.github.abhijithreji.outflow.domain.model.FontScaleOption
 import io.github.abhijithreji.outflow.domain.model.MonthlySalary
 import io.github.abhijithreji.outflow.domain.model.PaymentMethod
+import io.github.abhijithreji.outflow.domain.model.PaymentStatus
 import io.github.abhijithreji.outflow.domain.model.PortableSettings
+import io.github.abhijithreji.outflow.domain.model.RecurrenceCadence
+import io.github.abhijithreji.outflow.domain.model.ScheduledPayment
 import io.github.abhijithreji.outflow.domain.model.ThemeMode
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -176,11 +181,15 @@ class BackupCodecTest {
     fun validatorRejectsUnsupportedSchemaMissingCategoryFkAndMismatchedMonthKey() {
         val base = samplePayload()
 
-        val futureSchema = base.copy(dataSchemaVersion = 2)
+        val futureSchema = base.copy(dataSchemaVersion = 99)
         assertEquals(
             BackupErrorCode.UNSUPPORTED_VERSION,
             (BackupValidator.validatePayload(futureSchema, BackupFormat.PLAIN_JSON) as BackupDecodeResult.Failure).code,
         )
+
+        // Schema v1 backup without templates/payments still upgrades cleanly in memory!
+        val v1Payload = base.copy(dataSchemaVersion = 1)
+        assertTrue(BackupValidator.validatePayload(v1Payload, BackupFormat.PLAIN_JSON) is BackupDecodeResult.Success)
 
         val brokenCategoryFk = base.copy(
             records = base.records.copy(
@@ -220,6 +229,96 @@ class BackupCodecTest {
         assertEquals(
             BackupErrorCode.INVALID_LINK,
             (BackupValidator.validatePayload(unexpectedOpeningLink, BackupFormat.PLAIN_JSON) as BackupDecodeResult.Failure).code,
+        )
+    }
+
+    @Test
+    fun v2RoundTripPreservesTemplatesPaymentsAndRejectsBadGoldParentLinks() {
+        val base = samplePayload()
+        val gold1 = CommitmentTemplate(
+            id = 50L,
+            type = CommitmentType.GOLD_LOAN,
+            title = "Gold Loan A",
+            categoryId = 2L,
+            firstTrackedDate = LocalDate.of(2026, 12, 1),
+            scheduleAnchorDate = LocalDate.of(2026, 12, 1),
+            cadence = RecurrenceCadence.MONTHLY,
+            nominalDueDay = 1,
+            amountPaise = 1_500_00L,
+            originalPrincipalPaise = 1_00_000_00L,
+            annualRateBps = 1200,
+        )
+        val gold2 = gold1.copy(id = 51L, title = "Gold Loan B")
+        val parentDue = ScheduledPayment(
+            id = 100L,
+            templateId = 50L,
+            occurrenceKey = "sched_2026-12-01",
+            dueDate = LocalDate.of(2026, 12, 1),
+            amountPaise = 1_500_00L,
+            status = PaymentStatus.PENDING,
+        )
+        // Listed BEFORE parent to verify two-pass resolution.
+        val childPart = ScheduledPayment(
+            id = 101L,
+            templateId = 50L,
+            occurrenceKey = "part_101",
+            dueDate = LocalDate.of(2026, 12, 1),
+            paidDate = LocalDate.of(2026, 12, 5),
+            amountPaise = 500_00L,
+            interestPaise = 500_00L,
+            status = PaymentStatus.PAID,
+            expenseId = 10L,
+            parentInterestPaymentId = 100L,
+        )
+        val payload = BackupCodec.buildPayload(
+            appVersion = "0.1.0",
+            exportedAtUtc = Instant.parse("2026-12-31T15:00:00Z"),
+            salaries = base.records.monthlySalaries.map {
+                MonthlySalary(MonthKey.parse(it.monthKey), it.amountPaise, it.updatedAtEpochMs)
+            },
+            categories = listOf(
+                Category(1L, "Groceries", CategoryType.EXPENSE, "പലചരക്ക്", "shopping_basket", 0xFFF5BE62),
+                Category(2L, "Gold Loan Interest", CategoryType.COMMITMENT, null, "savings", 0xFFFFD54F),
+            ),
+            templates = listOf(gold1, gold2),
+            expenses = listOf(
+                ExpenseEntry(10L, 500_00L, "Gold part", 2L, EntryKind.STANDARD, PaymentMethod.UPI, LocalDate.of(2026, 12, 5), createdAtEpochMs = 1L, updatedAtEpochMs = 1L),
+            ),
+            payments = listOf(childPart, parentDue),
+            portableSettings = PortableSettings(onboardingCompleted = true),
+        )
+        val encoded = BackupCodec.encodePlainJson(payload)
+        val decoded = BackupCodec.decodePlainJson(encoded) as BackupDecodeResult.Success
+        assertEquals(2, decoded.backup.preview.templateCount)
+        assertEquals(2, decoded.backup.preview.paymentCount)
+
+        // Reject cross-template gold parent link
+        val crossTemplate = payload.copy(
+            records = payload.records.copy(
+                payments = payload.records.payments.map {
+                    if (it.id == 101L) it.copy(templateId = 51L) else it
+                },
+            ),
+        )
+        assertEquals(
+            BackupErrorCode.INVALID_LINK,
+            (BackupValidator.validatePayload(crossTemplate, BackupFormat.PLAIN_JSON) as BackupDecodeResult.Failure).code,
+        )
+
+        // Reject part-payment pointing to another part-payment row
+        val partAsParent = payload.copy(
+            records = payload.records.copy(
+                payments = payload.records.payments + payload.records.payments.first { it.id == 101L }.copy(
+                    id = 102L,
+                    occurrenceKey = "part_102",
+                    expenseId = null,
+                    parentInterestPaymentId = 101L,
+                ),
+            ),
+        )
+        assertEquals(
+            BackupErrorCode.INVALID_LINK,
+            (BackupValidator.validatePayload(partAsParent, BackupFormat.PLAIN_JSON) as BackupDecodeResult.Failure).code,
         )
     }
 

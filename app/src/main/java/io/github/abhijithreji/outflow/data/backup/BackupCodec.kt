@@ -2,9 +2,11 @@ package io.github.abhijithreji.outflow.data.backup
 
 import io.github.abhijithreji.outflow.core.time.MonthKey
 import io.github.abhijithreji.outflow.domain.model.Category
+import io.github.abhijithreji.outflow.domain.model.CommitmentTemplate
 import io.github.abhijithreji.outflow.domain.model.ExpenseEntry
 import io.github.abhijithreji.outflow.domain.model.MonthlySalary
 import io.github.abhijithreji.outflow.domain.model.PortableSettings
+import io.github.abhijithreji.outflow.domain.model.ScheduledPayment
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -27,7 +29,9 @@ object BackupCodec {
         exportedAtUtc: Instant,
         salaries: List<MonthlySalary>,
         categories: List<Category>,
+        templates: List<CommitmentTemplate> = emptyList(),
         expenses: List<ExpenseEntry>,
+        payments: List<ScheduledPayment> = emptyList(),
         portableSettings: PortableSettings,
     ): BackupPayloadDto = BackupPayloadDto(
         format = BackupConstants.PLAIN_FORMAT_ID,
@@ -60,6 +64,38 @@ object BackupCodec {
                         isArchived = it.isArchived,
                     )
                 },
+            templates = templates
+                .sortedBy { it.id }
+                .map {
+                    BackupTemplateDto(
+                        id = it.id,
+                        type = it.type.name,
+                        title = it.title,
+                        categoryId = it.categoryId,
+                        institution = it.institution,
+                        firstTrackedDateIso = MonthKey.formatIsoDate(it.firstTrackedDate),
+                        firstStatementMonth = it.firstStatementMonth?.value,
+                        scheduleAnchorDateIso = MonthKey.formatIsoDate(it.scheduleAnchorDate),
+                        generationBoundaryDateIso = it.generationBoundaryDate?.let(MonthKey::formatIsoDate),
+                        cadence = it.cadence.name,
+                        intervalDays = it.intervalDays,
+                        nominalDueDay = it.nominalDueDay,
+                        nominalStatementDay = it.nominalStatementDay,
+                        amountPaise = it.amountPaise,
+                        originalPrincipalPaise = it.originalPrincipalPaise,
+                        annualRateBps = it.annualRateBps,
+                        tenureMonths = it.tenureMonths,
+                        priorPaidCount = it.priorPaidCount,
+                        openingPrincipalOverridePaise = it.openingPrincipalOverridePaise,
+                        priorPrincipalPaidPaise = it.priorPrincipalPaidPaise,
+                        priorInterestPaidPaise = it.priorInterestPaidPaise,
+                        maturityDateIso = it.maturityDate?.let(MonthKey::formatIsoDate),
+                        renewalCount = it.renewalCount,
+                        status = it.status.name,
+                        createdAtEpochMs = it.createdAtEpochMs,
+                        updatedAtEpochMs = it.updatedAtEpochMs,
+                    )
+                },
             expenses = expenses
                 .sortedBy { it.id }
                 .map {
@@ -76,6 +112,29 @@ object BackupCodec {
                         createdAtEpochMs = it.createdAtEpochMs,
                         updatedAtEpochMs = it.updatedAtEpochMs,
                         openingCardTemplateId = it.openingCardTemplateId,
+                    )
+                },
+            payments = payments
+                .sortedBy { it.id }
+                .map {
+                    BackupPaymentDto(
+                        id = it.id,
+                        templateId = it.templateId,
+                        occurrenceKey = it.occurrenceKey,
+                        installmentNumber = it.installmentNumber,
+                        cardStatementMonth = it.cardStatementMonth?.value,
+                        dueDateIso = MonthKey.formatIsoDate(it.dueDate),
+                        paidDateIso = it.paidDate?.let(MonthKey::formatIsoDate),
+                        amountPaise = it.amountPaise,
+                        principalPaise = it.principalPaise,
+                        interestPaise = it.interestPaise,
+                        isEstimated = it.isEstimated,
+                        isOverridden = it.isOverridden,
+                        status = it.status.name,
+                        expenseId = it.expenseId,
+                        parentInterestPaymentId = it.parentInterestPaymentId,
+                        createdAtEpochMs = it.createdAtEpochMs,
+                        updatedAtEpochMs = it.updatedAtEpochMs,
                     )
                 },
             portableSettings = BackupPortableSettingsDto(
