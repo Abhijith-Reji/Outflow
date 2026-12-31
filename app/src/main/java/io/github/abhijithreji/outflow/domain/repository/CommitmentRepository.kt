@@ -41,9 +41,11 @@ interface CommitmentRepository {
         categoryId: Long,
         institution: String?,
         firstTrackedDate: LocalDate,
+        firstStatementMonth: MonthKey? = null,
         cadence: RecurrenceCadence,
         intervalDays: Int?,
         nominalDueDay: Int?,
+        nominalStatementDay: Int? = null,
         amountPaise: Long,
         originalPrincipalPaise: Long?,
         annualRateBps: Int?,
@@ -102,4 +104,64 @@ interface CommitmentRepository {
     suspend fun deleteLinkedPayment(paymentId: Long): LinkedPaymentWriteResult
 
     suspend fun undoDeleteLinkedPayment(token: LinkedPaymentUndoToken): LinkedPaymentWriteResult
+
+    // Phase 3B — Credit Cards
+    suspend fun updateCardStatement(
+        paymentId: Long,
+        amountPaise: Long?,
+        actualDueDate: LocalDate?,
+    ): CommitmentWriteResult
+
+    suspend fun settleCardStatement(
+        paymentId: Long,
+        paidDate: LocalDate,
+        paymentMethod: PaymentMethod,
+        today: LocalDate,
+    ): LinkedPaymentWriteResult
+
+    suspend fun getOpeningCardBalance(templateId: Long): ExpenseEntry?
+
+    suspend fun upsertOpeningCardBalance(
+        templateId: Long,
+        amountPaise: Long,
+        categoryId: Long,
+        date: LocalDate,
+    ): CommitmentWriteResult
+
+    // Phase 3B — Gold Loans
+    suspend fun recordGoldPartPayment(
+        templateId: Long,
+        totalAmountPaise: Long,
+        interestPaise: Long,
+        principalPaise: Long,
+        parentInterestPaymentId: Long?,
+        paidDate: LocalDate,
+        paymentMethod: PaymentMethod,
+        today: LocalDate,
+    ): LinkedPaymentWriteResult
+
+    suspend fun updateGoldPartPayment(
+        partPaymentId: Long,
+        totalAmountPaise: Long,
+        interestPaise: Long,
+        principalPaise: Long,
+        parentInterestPaymentId: Long?,
+        paidDate: LocalDate,
+        paymentMethod: PaymentMethod,
+        today: LocalDate,
+    ): LinkedPaymentWriteResult
+
+    suspend fun deleteGoldPartPayment(partPaymentId: Long): LinkedPaymentWriteResult
+
+    suspend fun correctGoldScheduledInterest(
+        paymentId: Long,
+        newAmountPaise: Long,
+    ): CommitmentWriteResult
+
+    suspend fun renewGoldMaturity(
+        templateId: Long,
+        newMaturityDate: LocalDate,
+        renewedFirstDueDate: LocalDate,
+        today: LocalDate,
+    ): CommitmentWriteResult
 }

@@ -89,6 +89,9 @@ interface ExpenseDao {
     @Query("SELECT * FROM expenses WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): ExpenseEntity?
 
+    @Query("SELECT * FROM expenses WHERE opening_card_template_id = :templateId LIMIT 1")
+    suspend fun getByOpeningCardTemplateId(templateId: Long): ExpenseEntity?
+
     @Query("SELECT COUNT(*) FROM expenses WHERE category_id = :categoryId")
     suspend fun countByCategory(categoryId: Long): Int
 
