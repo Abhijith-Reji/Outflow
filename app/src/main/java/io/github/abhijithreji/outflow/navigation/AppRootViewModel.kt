@@ -374,6 +374,10 @@ class AppRootViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.update { it.copy(screenshotBlockingEnabled = enabled) } }
     }
 
+    fun setAutoLockTimeoutKey(timeoutKey: String) {
+        viewModelScope.launch { settingsRepository.update { it.copy(autoLockTimeoutKey = timeoutKey) } }
+    }
+
     fun setRemindersEnabled(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepository.update { it.copy(remindersEnabled = enabled) }

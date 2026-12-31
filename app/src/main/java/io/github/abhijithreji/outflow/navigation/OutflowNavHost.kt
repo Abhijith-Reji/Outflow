@@ -85,6 +85,10 @@ import io.github.abhijithreji.outflow.feature.commitments.PaymentActionSheet
 import io.github.abhijithreji.outflow.feature.home.HomeScreen
 import io.github.abhijithreji.outflow.feature.ledger.LedgerScreen
 import io.github.abhijithreji.outflow.feature.ledger.QuickAddSheet
+import io.github.abhijithreji.outflow.feature.lock.AppLockSetupSheet
+import io.github.abhijithreji.outflow.feature.lock.AppLockUiState
+import io.github.abhijithreji.outflow.feature.lock.AppLockVerifyDialog
+import io.github.abhijithreji.outflow.feature.lock.AppLockViewModel
 import io.github.abhijithreji.outflow.feature.settings.CategoriesScreen
 import io.github.abhijithreji.outflow.feature.settings.SettingsScreen
 import kotlinx.coroutines.launch
@@ -125,6 +129,8 @@ private data class GoldPartSheetState(
 fun OutflowNavHost(
     uiState: AppRootUiState,
     viewModel: AppRootViewModel,
+    appLockViewModel: AppLockViewModel,
+    appLockState: AppLockUiState,
     initialTemplateId: Long? = null,
     onConsumedTemplateId: () -> Unit = {},
 ) {
@@ -171,6 +177,46 @@ fun OutflowNavHost(
     var goldRenewTemplate by remember { mutableStateOf<CommitmentTemplate?>(null) }
     var isSavingGold by remember { mutableStateOf(false) }
     var goldError by remember { mutableStateOf<String?>(null) }
+
+    var showAppLockSetup by remember { mutableStateOf(false) }
+    var appLockSetupTitle by remember { mutableStateOf("Set up App Lock") }
+    var appLockVerifyPurpose by remember { mutableStateOf<String?>(null) }
+
+    if (showAppLockSetup) {
+        AppLockSetupSheet(
+            title = appLockSetupTitle,
+            defaultBiometric = appLockState.biometricEnabled,
+            onDismiss = { showAppLockSetup = false },
+            onSave = { pin, bio ->
+                val ok = appLockViewModel.saveNewPin(pin, bio)
+                if (ok) {
+                    snackbarHostState.showSnackbar("App Lock PIN saved", duration = SnackbarDuration.Short)
+                }
+                ok
+            },
+        )
+    }
+
+    appLockVerifyPurpose?.let { purpose ->
+        AppLockVerifyDialog(
+            title = if (purpose == "CHANGE") "Verify PIN to change" else "Verify PIN to disable lock",
+            lockoutRemainingSec = appLockState.lockoutRemainingSec,
+            onDismiss = { appLockVerifyPurpose = null },
+            onVerifyPin = appLockViewModel::verifyCurrentPinForSettings,
+            onVerified = {
+                appLockVerifyPurpose = null
+                if (purpose == "CHANGE") {
+                    appLockSetupTitle = "Change Outflow PIN"
+                    showAppLockSetup = true
+                } else {
+                    appLockViewModel.disableLock()
+                    scope.launch {
+                        snackbarHostState.showSnackbar("App Lock disabled", duration = SnackbarDuration.Short)
+                    }
+                }
+            },
+        )
+    }
 
     editingCardStatement?.let { stmt ->
         CardStatementEditDialog(
@@ -1003,6 +1049,18 @@ fun OutflowNavHost(
                     onScreenshotBlockingToggle = viewModel::setScreenshotBlockingEnabled,
                     onRemindersToggle = viewModel::setRemindersEnabled,
                     onReminderLeadDaysChange = viewModel::setReminderLeadDays,
+                    appLockState = appLockState,
+                    onAutoLockTimeoutChange = viewModel::setAutoLockTimeoutKey,
+                    onEnableAppLock = {
+                        appLockSetupTitle = "Set up App Lock"
+                        showAppLockSetup = true
+                    },
+                    onChangeAppLockPin = { appLockVerifyPurpose = "CHANGE" },
+                    onDisableAppLock = { appLockVerifyPurpose = "DISABLE" },
+                    onAppLockBiometricToggle = { enabled ->
+                        if (enabled) appLockViewModel.setBiometricEnabled(true)
+                        else appLockViewModel.setBiometricEnabled(false)
+                    },
                 )
             }
 

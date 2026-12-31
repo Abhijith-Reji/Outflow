@@ -68,10 +68,12 @@ import io.github.abhijithreji.outflow.core.designsystem.tabularNums
 import io.github.abhijithreji.outflow.core.money.Money
 import io.github.abhijithreji.outflow.core.money.MoneyParseError
 import io.github.abhijithreji.outflow.core.money.MoneyParseResult
+import io.github.abhijithreji.outflow.core.security.AutoLockTimeout
 import io.github.abhijithreji.outflow.core.time.MonthKey
 import io.github.abhijithreji.outflow.domain.model.FontScaleOption
 import io.github.abhijithreji.outflow.domain.model.PortableSettings
 import io.github.abhijithreji.outflow.domain.model.ThemeMode
+import io.github.abhijithreji.outflow.feature.lock.AppLockUiState
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -90,6 +92,12 @@ fun SettingsScreen(
     onScreenshotBlockingToggle: (Boolean) -> Unit,
     onRemindersToggle: (Boolean) -> Unit = {},
     onReminderLeadDaysChange: (Int) -> Unit = {},
+    appLockState: AppLockUiState = AppLockUiState(),
+    onAutoLockTimeoutChange: (String) -> Unit = {},
+    onEnableAppLock: () -> Unit = {},
+    onChangeAppLockPin: () -> Unit = {},
+    onDisableAppLock: () -> Unit = {},
+    onAppLockBiometricToggle: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     var showSalaryDialog by remember { mutableStateOf(false) }
@@ -269,11 +277,60 @@ fun SettingsScreen(
                     modifier = Modifier.padding(vertical = 10.dp),
                     color = MaterialTheme.colorScheme.outlineVariant,
                 )
-                Text(
-                    text = "App Lock (PIN & biometric) arrives in Phase 4.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = "App Lock", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = if (appLockState.isEnabled) {
+                                "PIN lock active · ${AutoLockTimeout.fromKey(settings.autoLockTimeoutKey).label}"
+                            } else {
+                                "Require a 4–6 digit PIN (or biometric) to open Outflow"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = appLockState.isEnabled,
+                        onCheckedChange = { enable ->
+                            if (enable) onEnableAppLock() else onDisableAppLock()
+                        },
+                    )
+                }
+                if (appLockState.isEnabled) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Auto-lock timeout",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AutoLockTimeout.entries.forEach { option ->
+                            FilterChip(
+                                selected = settings.autoLockTimeoutKey == option.key,
+                                onClick = { onAutoLockTimeoutChange(option.key) },
+                                label = { Text(option.label) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Strong biometric unlock", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = appLockState.biometricEnabled,
+                            onCheckedChange = onAppLockBiometricToggle,
+                        )
+                    }
+                    TextButton(onClick = onChangeAppLockPin) {
+                        Text("Change PIN")
+                    }
+                }
             }
 
             OutflowCard {

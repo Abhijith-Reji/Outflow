@@ -4,11 +4,14 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.view.WindowManager
-import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -25,9 +28,12 @@ import dagger.hilt.android.AndroidEntryPoint
 import io.github.abhijithreji.outflow.core.designsystem.LocalScreenshotBlockingEnabled
 import io.github.abhijithreji.outflow.core.designsystem.OutflowTheme
 import io.github.abhijithreji.outflow.core.designsystem.resolveIsDark
+import io.github.abhijithreji.outflow.core.security.AutoLockTimeout
 import io.github.abhijithreji.outflow.data.reminder.DueReminderWorker
 import io.github.abhijithreji.outflow.feature.backup.BackupRestoreScreen
 import io.github.abhijithreji.outflow.feature.backup.BackupScreenMode
+import io.github.abhijithreji.outflow.feature.lock.AppLockScreen
+import io.github.abhijithreji.outflow.feature.lock.AppLockViewModel
 import io.github.abhijithreji.outflow.feature.onboarding.OnboardingScreen
 import io.github.abhijithreji.outflow.navigation.AppRootViewModel
 import io.github.abhijithreji.outflow.navigation.AppStartupState
@@ -36,8 +42,9 @@ import io.github.abhijithreji.outflow.navigation.OutflowNavHost
 import io.github.abhijithreji.outflow.navigation.StartupLoadingScreen
 
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private val rootViewModel: AppRootViewModel by viewModels()
+    private val appLockViewModel: AppLockViewModel by viewModels()
     private val pendingTemplateId = mutableStateOf<Long?>(null)
 
     override fun onNewIntent(intent: Intent) {
@@ -67,9 +74,25 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             val uiState by rootViewModel.uiState.collectAsStateWithLifecycle()
+            val appLockState by appLockViewModel.uiState.collectAsStateWithLifecycle()
             val blockingEnabled = uiState.settings.screenshotBlockingEnabled
             val isDark = resolveIsDark(uiState.settings.themeMode)
             val deepLinkTemplateId by pendingTemplateId
+            val lifecycleOwner = LocalLifecycleOwner.current
+
+            DisposableEffect(lifecycleOwner, uiState.settings.autoLockTimeoutKey) {
+                val observer = LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_STOP -> appLockViewModel.onAppBackgrounded()
+                        Lifecycle.Event.ON_START -> appLockViewModel.onAppResumed(
+                            AutoLockTimeout.fromKey(uiState.settings.autoLockTimeoutKey),
+                        )
+                        else -> Unit
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
 
             DisposableEffect(isDark) {
                 enableEdgeToEdge(
@@ -127,7 +150,9 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             AppStartupState.Ready -> {
-                                if (!uiState.settings.onboardingCompleted) {
+                                if (!appLockState.initialized) {
+                                    StartupLoadingScreen()
+                                } else if (!uiState.settings.onboardingCompleted) {
                                     if (showOnboardingRestore) {
                                         BackupRestoreScreen(
                                             mode = BackupScreenMode.ONBOARDING_RESTORE,
@@ -141,10 +166,23 @@ class MainActivity : ComponentActivity() {
                                             onRestoreBackup = { showOnboardingRestore = true },
                                         )
                                     }
+                                } else if (appLockState.isLocked) {
+                                    AppLockScreen(
+                                        uiState = appLockState,
+                                        onUnlockWithPin = appLockViewModel::verifyAndUnlock,
+                                        onBiometricSuccess = appLockViewModel::onBiometricUnlockSuccess,
+                                        onForgotPinSuccess = appLockViewModel::beginResetAfterDeviceCredential,
+                                        onCancelReset = appLockViewModel::cancelReset,
+                                        onSaveResetPin = appLockViewModel::saveNewPin,
+                                        onReportError = appLockViewModel::setError,
+                                        onClearError = appLockViewModel::clearError,
+                                    )
                                 } else {
                                     OutflowNavHost(
                                         uiState = uiState,
                                         viewModel = rootViewModel,
+                                        appLockViewModel = appLockViewModel,
+                                        appLockState = appLockState,
                                         initialTemplateId = deepLinkTemplateId,
                                         onConsumedTemplateId = { pendingTemplateId.value = null },
                                     )
