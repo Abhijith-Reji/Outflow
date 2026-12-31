@@ -15,12 +15,17 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.abhijithreji.outflow.core.designsystem.LocalScreenshotBlockingEnabled
 import io.github.abhijithreji.outflow.core.designsystem.OutflowTheme
 import io.github.abhijithreji.outflow.core.designsystem.resolveIsDark
+import io.github.abhijithreji.outflow.feature.backup.BackupRestoreScreen
+import io.github.abhijithreji.outflow.feature.backup.BackupScreenMode
 import io.github.abhijithreji.outflow.feature.onboarding.OnboardingScreen
 import io.github.abhijithreji.outflow.navigation.AppRootViewModel
 import io.github.abhijithreji.outflow.navigation.AppStartupState
@@ -78,15 +83,43 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.background,
                     ) {
+                        var showRecoveryRestore by remember { mutableStateOf(false) }
+                        var showOnboardingRestore by remember { mutableStateOf(false) }
+
                         when (val startup = uiState.startupState) {
                             AppStartupState.Loading -> StartupLoadingScreen()
-                            is AppStartupState.RecoveryRequired -> DatabaseRecoveryScreen(startup.reason)
+                            is AppStartupState.RecoveryRequired -> {
+                                if (showRecoveryRestore) {
+                                    BackupRestoreScreen(
+                                        mode = BackupScreenMode.RECOVERY_RESTORE,
+                                        onBack = { showRecoveryRestore = false },
+                                        onRestoreComplete = {
+                                            showRecoveryRestore = false
+                                            rootViewModel.startStartupAndObserve()
+                                        },
+                                    )
+                                } else {
+                                    DatabaseRecoveryScreen(
+                                        reason = startup.reason,
+                                        onOpenRecoveryRestore = { showRecoveryRestore = true },
+                                    )
+                                }
+                            }
                             AppStartupState.Ready -> {
                                 if (!uiState.settings.onboardingCompleted) {
-                                    OnboardingScreen(
-                                        currentMonth = uiState.selectedMonth,
-                                        onComplete = rootViewModel::completeOnboarding,
-                                    )
+                                    if (showOnboardingRestore) {
+                                        BackupRestoreScreen(
+                                            mode = BackupScreenMode.ONBOARDING_RESTORE,
+                                            onBack = { showOnboardingRestore = false },
+                                            onRestoreComplete = { showOnboardingRestore = false },
+                                        )
+                                    } else {
+                                        OnboardingScreen(
+                                            currentMonth = uiState.selectedMonth,
+                                            onComplete = rootViewModel::completeOnboarding,
+                                            onRestoreBackup = { showOnboardingRestore = true },
+                                        )
+                                    }
                                 } else {
                                     OutflowNavHost(uiState = uiState, viewModel = rootViewModel)
                                 }

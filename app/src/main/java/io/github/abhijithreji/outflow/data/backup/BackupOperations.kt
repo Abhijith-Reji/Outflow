@@ -5,6 +5,7 @@ import io.github.abhijithreji.outflow.BuildConfig
 import io.github.abhijithreji.outflow.core.common.OutflowWriteGate
 import io.github.abhijithreji.outflow.core.security.DatabaseKeyManager
 import io.github.abhijithreji.outflow.data.local.CategoryEntity
+import io.github.abhijithreji.outflow.data.local.DatabaseOpenState
 import io.github.abhijithreji.outflow.data.local.OutflowDatabase
 import io.github.abhijithreji.outflow.data.local.OutflowDatabaseHolder
 import io.github.abhijithreji.outflow.data.local.toDomain
@@ -113,6 +114,39 @@ class BackupOperations @Inject constructor(
                 } catch (t: Throwable) {
                     ReplaceOrClearResult.TransactionFailed(
                         "Restore failed and was rolled back (${t::class.java.simpleName}). Current data is intact.",
+                    )
+                }
+            }
+        }
+
+    /**
+     * Explicit user-confirmed recovery from an unreadable database state: preserves the old
+     * unreadable DB file under a timestamped suffix, opens a fresh encrypted database with a
+     * new Keystore-wrapped passphrase, and atomically loads the validated portable backup.
+     */
+    suspend fun restoreFromRecovery(validated: ValidatedBackup): ReplaceOrClearResult =
+        withContext(Dispatchers.IO) {
+            writeGate.withExclusiveAccess {
+                val reopened = when (val state = databaseHolder.archiveUnreadableAndReopenForRecovery()) {
+                    is DatabaseOpenState.Ready -> state.database
+                    is DatabaseOpenState.RecoveryRequired ->
+                        return@withExclusiveAccess ReplaceOrClearResult.TransactionFailed(state.reason)
+                }
+
+                try {
+                    reopened.withTransaction {
+                        reopened.expenseDao().deleteAll()
+                        reopened.categoryDao().deleteAll()
+                        reopened.monthlySalaryDao().deleteAll()
+                        reopened.categoryDao().insertAllExact(validated.categories.map { it.toEntity() })
+                        reopened.expenseDao().insertAllExact(validated.expenses.map { it.toEntity() })
+                        reopened.monthlySalaryDao().insertAllExact(validated.salaries.map { it.toEntity() })
+                        reopened.portableSettingsDao().upsert(validated.portableSettings.toEntity())
+                    }
+                    ReplaceOrClearResult.Success(createdSnapshotId = null)
+                } catch (t: Throwable) {
+                    ReplaceOrClearResult.TransactionFailed(
+                        "Recovery restore failed (${t::class.java.simpleName}). Your original unreadable file was preserved.",
                     )
                 }
             }

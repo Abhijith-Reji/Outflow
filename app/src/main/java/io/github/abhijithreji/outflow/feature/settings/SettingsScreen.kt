@@ -74,6 +74,7 @@ fun SettingsScreen(
     settings: PortableSettings,
     onBack: () -> Unit,
     onOpenCategories: () -> Unit,
+    onOpenBackup: () -> Unit,
     onSaveSalary: (Long) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onFontScaleChange: (FontScaleOption) -> Unit,
@@ -275,8 +276,8 @@ fun SettingsScreen(
                 SettingsRow(
                     icon = Icons.Default.CloudOff,
                     title = "Backup & restore",
-                    subtitle = "Encrypted .etbackup & plain JSON arrive in Phase 2",
-                    onClick = null,
+                    subtitle = "Encrypted .etbackup, plain JSON, Safety Snapshots & Clear all",
+                    onClick = onOpenBackup,
                 )
             }
 

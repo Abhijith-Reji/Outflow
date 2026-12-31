@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -49,6 +50,8 @@ import io.github.abhijithreji.outflow.core.designsystem.OutflowWordmark
 import io.github.abhijithreji.outflow.core.time.MonthKey
 import io.github.abhijithreji.outflow.domain.model.ExpenseEntry
 import io.github.abhijithreji.outflow.domain.repository.ExpenseWriteResult
+import io.github.abhijithreji.outflow.feature.backup.BackupRestoreScreen
+import io.github.abhijithreji.outflow.feature.backup.BackupScreenMode
 import io.github.abhijithreji.outflow.feature.home.HomeScreen
 import io.github.abhijithreji.outflow.feature.ledger.LedgerScreen
 import io.github.abhijithreji.outflow.feature.ledger.QuickAddSheet
@@ -69,6 +72,7 @@ enum class OutflowTab(
 
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_CATEGORIES = "settings/categories"
+private const val ROUTE_BACKUP = "settings/backup"
 
 @Composable
 fun OutflowNavHost(
@@ -282,6 +286,7 @@ fun OutflowNavHost(
                     settings = uiState.settings,
                     onBack = { navController.popBackStack() },
                     onOpenCategories = { navController.navigate(ROUTE_CATEGORIES) },
+                    onOpenBackup = { navController.navigate(ROUTE_BACKUP) },
                     onSaveSalary = viewModel::setSalaryForSelectedMonth,
                     onThemeModeChange = viewModel::setThemeMode,
                     onFontScaleChange = viewModel::setFontScale,
@@ -302,6 +307,17 @@ fun OutflowNavHost(
                     onDeleteUnused = viewModel::deleteUnusedCategory,
                 )
             }
+
+            composable(ROUTE_BACKUP) {
+                BackupRestoreScreen(
+                    mode = BackupScreenMode.SETTINGS,
+                    onBack = { navController.popBackStack() },
+                    onRestoreComplete = { navController.popBackStack() },
+                    onClearedToOnboarding = {
+                        navController.popBackStack(OutflowTab.HOME.route, inclusive = false)
+                    },
+                )
+            }
         }
     }
 }
@@ -320,7 +336,10 @@ fun StartupLoadingScreen() {
 }
 
 @Composable
-fun DatabaseRecoveryScreen(reason: String) {
+fun DatabaseRecoveryScreen(
+    reason: String,
+    onOpenRecoveryRestore: () -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -350,11 +369,18 @@ fun DatabaseRecoveryScreen(reason: String) {
         Spacer(modifier = Modifier.height(20.dp))
         OutflowCard {
             Text(
-                text = "Your existing encrypted database file has not been modified or erased. Restore from a portable .etbackup file once backup/restore ships in Phase 2.",
+                text = "Your existing encrypted database file has not been modified or erased. You can restore from a portable .etbackup or .json file; the unreadable file will be archived untouched before recovery begins.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+        Spacer(modifier = Modifier.height(20.dp))
+        Button(
+            onClick = onOpenRecoveryRestore,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Restore from portable backup")
         }
     }
 }

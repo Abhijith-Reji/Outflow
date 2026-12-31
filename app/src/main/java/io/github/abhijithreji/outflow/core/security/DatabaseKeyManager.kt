@@ -56,6 +56,35 @@ class DatabaseKeyManager @Inject constructor(
         }
     }
 
+    /**
+     * Generates a fresh 32-byte passphrase wrapped by the Android Keystore key.
+     * Used only during explicit user-confirmed recovery after archiving an unreadable DB file.
+     */
+    suspend fun replaceKeyForRecovery(): DatabaseKeyResult = try {
+        val secretKey = runCatching { getOrCreateKeystoreKey() }.getOrElse {
+            // Recreate missing/invalidated wrapping alias only during explicit recovery.
+            val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            runCatching { ks.deleteEntry(KEY_ALIAS) }
+            getOrCreateKeystoreKey()
+        }
+        val raw = ByteArray(PASSPHRASE_BYTES)
+        secureRandom.nextBytes(raw)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey)
+        val wrapped = cipher.doFinal(raw)
+        val iv = cipher.iv
+        context.deviceSecurityDataStore.edit { mutable ->
+            mutable[KEY_WRAPPED_PASSPHRASE] = Base64.encodeToString(wrapped, Base64.NO_WRAP)
+            mutable[KEY_WRAPPED_IV] = Base64.encodeToString(iv, Base64.NO_WRAP)
+            mutable[KEY_WRAP_VERSION] = CURRENT_WRAP_VERSION
+        }
+        DatabaseKeyResult.Ready(raw)
+    } catch (t: Throwable) {
+        DatabaseKeyResult.RecoveryRequired(
+            "Failed to generate a fresh encryption key (${t::class.java.simpleName}).",
+        )
+    }
+
     suspend fun getOrCreatePassphrase(): DatabaseKeyResult {
         val dbExists = databaseFile().exists()
         val prefs = context.deviceSecurityDataStore.data.first()

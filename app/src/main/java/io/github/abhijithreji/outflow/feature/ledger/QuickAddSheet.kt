@@ -54,6 +54,7 @@ import io.github.abhijithreji.outflow.core.money.Money
 import io.github.abhijithreji.outflow.core.money.MoneyParseError
 import io.github.abhijithreji.outflow.core.money.MoneyParseResult
 import io.github.abhijithreji.outflow.domain.model.Category
+import io.github.abhijithreji.outflow.domain.model.CategoryType
 import io.github.abhijithreji.outflow.domain.model.ExpenseEntry
 import io.github.abhijithreji.outflow.domain.model.PaymentMethod
 import java.time.Instant
@@ -85,7 +86,17 @@ fun QuickAddSheet(
     onDelete: ((ExpenseEntry) -> Unit)? = null,
 ) {
     val selectableCategories = remember(categories, editingEntry) {
-        categories.filter { !it.isArchived || it.id == editingEntry?.categoryId }
+        categories
+            .filter { !it.isArchived || it.id == editingEntry?.categoryId }
+            .sortedWith(
+                compareBy<Category> {
+                    when (it.type) {
+                        CategoryType.EXPENSE -> 0
+                        CategoryType.COMMITMENT -> 1
+                        CategoryType.SAVINGS -> 2
+                    }
+                }.thenBy { it.sortOrder }.thenBy { it.name },
+            )
     }
 
     var amountText by remember(editingEntry?.id) {

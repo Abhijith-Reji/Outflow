@@ -72,4 +72,61 @@ class OutflowDatabaseHolder @Inject constructor(
 
     fun requireOpenDatabase(): OutflowDatabase =
         checkNotNull(cached) { "Database has not been opened yet." }.database
+
+    /**
+     * Archives an unreadable database file (and WAL/SHM sidecars) untouched with a timestamp
+     * suffix, generates a fresh Keystore-wrapped passphrase, and opens a clean encrypted database
+     * so an explicit user-confirmed portable backup restore can proceed (PRD §7).
+     */
+    suspend fun archiveUnreadableAndReopenForRecovery(): DatabaseOpenState = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            runCatching { cached?.database?.close() }
+            cached = null
+
+            val dbFile = keyManager.databaseFile()
+            val ts = System.currentTimeMillis()
+            val sidecars = listOf("", "-wal", "-shm", "-journal")
+            for (suffix in sidecars) {
+                val src = java.io.File(dbFile.parentFile, "${dbFile.name}$suffix")
+                if (src.exists()) {
+                    val dst = java.io.File(dbFile.parentFile, "${dbFile.name}.unreadable.$ts$suffix")
+                    if (!src.renameTo(dst)) {
+                        return@withLock DatabaseOpenState.RecoveryRequired(
+                            "Could not preserve unreadable database file before recovery. Existing data is untouched.",
+                        )
+                    }
+                }
+            }
+
+            when (val keyResult = keyManager.replaceKeyForRecovery()) {
+                is DatabaseKeyResult.RecoveryRequired ->
+                    DatabaseOpenState.RecoveryRequired(keyResult.reason)
+                is DatabaseKeyResult.Ready -> {
+                    val passphrase = keyResult.passphrase
+                    try {
+                        System.loadLibrary("sqlcipher")
+                        dbFile.parentFile?.mkdirs()
+                        val db = Room.databaseBuilder(
+                            context,
+                            OutflowDatabase::class.java,
+                            dbFile.absolutePath,
+                        )
+                            .openHelperFactory(SupportOpenHelperFactory(passphrase.copyOf()))
+                            .addCallback(OutflowDatabase.callback())
+                            .build()
+                        db.openHelper.writableDatabase
+                        val ready = DatabaseOpenState.Ready(db)
+                        cached = ready
+                        ready
+                    } catch (t: Throwable) {
+                        DatabaseOpenState.RecoveryRequired(
+                            "Unable to initialize recovered database (${t::class.java.simpleName}).",
+                        )
+                    } finally {
+                        passphrase.fill(0)
+                    }
+                }
+            }
+        }
+    }
 }

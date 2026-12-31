@@ -47,7 +47,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.abhijithreji.outflow.core.designsystem.OutflowCard
 import io.github.abhijithreji.outflow.core.designsystem.OutflowWordmark
-import io.github.abhijithreji.outflow.core.designsystem.SecureDialog
 import io.github.abhijithreji.outflow.core.money.Money
 import io.github.abhijithreji.outflow.core.money.MoneyParseError
 import io.github.abhijithreji.outflow.core.money.MoneyParseResult
@@ -60,42 +59,11 @@ import io.github.abhijithreji.outflow.domain.model.StarterCategories
 fun OnboardingScreen(
     currentMonth: MonthKey,
     onComplete: (initialSalaryPaise: Long?) -> Unit,
+    onRestoreBackup: () -> Unit,
 ) {
     var step by rememberSaveable { mutableIntStateOf(0) }
     var salaryInput by rememberSaveable { mutableStateOf("") }
     var salaryError by rememberSaveable { mutableStateOf<String?>(null) }
-    var showRestoreNotice by rememberSaveable { mutableStateOf(false) }
-
-    if (showRestoreNotice) {
-        SecureDialog(onDismissRequest = { showRestoreNotice = false }) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-            ) {
-                Column(modifier = Modifier.padding(24.dp)) {
-                    Text(
-                        text = "Restore from backup",
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Encrypted (.etbackup) and plain JSON backup restore arrives in Phase 2, before you enter real financial data.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        Button(onClick = { showRestoreNotice = false }) {
-                            Text("OK")
-                        }
-                    }
-                }
-            }
-        }
-    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -136,7 +104,7 @@ fun OnboardingScreen(
                     .fillMaxSize()
                     .padding(innerPadding),
                 onStartSetup = { step = 1 },
-                onRestoreClick = { showRestoreNotice = true },
+                onRestoreClick = onRestoreBackup,
             )
             1 -> SalaryStep(
                 modifier = Modifier

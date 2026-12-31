@@ -25,6 +25,7 @@ import io.github.abhijithreji.outflow.domain.repository.SalaryRepository
 import io.github.abhijithreji.outflow.domain.repository.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -75,9 +76,15 @@ class AppRootViewModel @Inject constructor(
     private val _selectedMonth = MutableStateFlow(initialMonth)
     private val _uiState = MutableStateFlow(AppRootUiState(selectedMonth = initialMonth))
     val uiState: StateFlow<AppRootUiState> = _uiState.asStateFlow()
+    private var observeJob: Job? = null
 
     init {
-        viewModelScope.launch {
+        startStartupAndObserve()
+    }
+
+    fun startStartupAndObserve() {
+        observeJob?.cancel()
+        observeJob = viewModelScope.launch {
             when (val openState = databaseHolder.open()) {
                 is DatabaseOpenState.RecoveryRequired -> {
                     _uiState.update {
