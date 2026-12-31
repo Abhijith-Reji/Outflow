@@ -17,7 +17,7 @@ private val Context.reminderStateDataStore by preferencesDataStore(name = "outfl
  */
 @Singleton
 class ReminderStateStore @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
 ) {
     suspend fun deliveredKeys(): Set<String> =
         context.reminderStateDataStore.data.first()[KEY_DELIVERED].orEmpty()
