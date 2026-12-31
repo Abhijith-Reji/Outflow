@@ -7,21 +7,32 @@ import io.github.abhijithreji.outflow.core.time.DateProvider
 import io.github.abhijithreji.outflow.core.time.MonthKey
 import io.github.abhijithreji.outflow.data.local.DatabaseOpenState
 import io.github.abhijithreji.outflow.data.local.OutflowDatabaseHolder
+import io.github.abhijithreji.outflow.domain.accounting.MonthlySummary
 import io.github.abhijithreji.outflow.domain.accounting.MonthlySummaryCalculator
 import io.github.abhijithreji.outflow.domain.model.Category
+import io.github.abhijithreji.outflow.domain.model.CategoryType
+import io.github.abhijithreji.outflow.domain.model.ExpenseEntry
 import io.github.abhijithreji.outflow.domain.model.FontScaleOption
 import io.github.abhijithreji.outflow.domain.model.MonthlySalary
+import io.github.abhijithreji.outflow.domain.model.PaymentMethod
 import io.github.abhijithreji.outflow.domain.model.PortableSettings
 import io.github.abhijithreji.outflow.domain.model.ThemeMode
 import io.github.abhijithreji.outflow.domain.repository.CategoryRepository
+import io.github.abhijithreji.outflow.domain.repository.CategoryWriteResult
+import io.github.abhijithreji.outflow.domain.repository.ExpenseRepository
+import io.github.abhijithreji.outflow.domain.repository.ExpenseWriteResult
 import io.github.abhijithreji.outflow.domain.repository.SalaryRepository
 import io.github.abhijithreji.outflow.domain.repository.SettingsRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import javax.inject.Inject
 
 sealed interface AppStartupState {
@@ -36,21 +47,32 @@ data class AppRootUiState(
     val selectedMonth: MonthKey,
     val salaries: List<MonthlySalary> = emptyList(),
     val categories: List<Category> = emptyList(),
+    val monthEntries: List<ExpenseEntry> = emptyList(),
 ) {
     val selectedSalaryPaise: Long?
         get() = MonthlySummaryCalculator.resolveSalaryPaise(selectedMonth, salaries)
 
     val activeCategoryCount: Int
         get() = categories.count { !it.isArchived }
+
+    val monthlySummary: MonthlySummary
+        get() = MonthlySummaryCalculator.calculate(
+            month = selectedMonth,
+            salaryPaise = selectedSalaryPaise,
+            entries = monthEntries,
+            categoriesById = categories.associateBy { it.id },
+        )
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class AppRootViewModel @Inject constructor(
     private val databaseHolder: OutflowDatabaseHolder,
     private val settingsRepository: SettingsRepository,
     private val salaryRepository: SalaryRepository,
     private val categoryRepository: CategoryRepository,
-    dateProvider: DateProvider,
+    private val expenseRepository: ExpenseRepository,
+    private val dateProvider: DateProvider,
 ) : ViewModel() {
 
     private val initialMonth = MonthKey.fromDate(dateProvider.today())
@@ -69,18 +91,23 @@ class AppRootViewModel @Inject constructor(
                 is DatabaseOpenState.Ready -> {
                     salaryRepository.ensureInitialized(initialMonth)
                     _uiState.update { it.copy(startupState = AppStartupState.Ready) }
+                    val entriesFlow = _selectedMonth.flatMapLatest { month ->
+                        expenseRepository.observeByMonth(month)
+                    }
                     combine(
                         settingsRepository.observe(),
                         salaryRepository.observeAll(),
                         categoryRepository.observeAll(),
                         _selectedMonth,
-                    ) { settings, salaries, categories, month ->
+                        entriesFlow,
+                    ) { settings, salaries, categories, month, entries ->
                         AppRootUiState(
                             startupState = AppStartupState.Ready,
                             settings = settings,
                             selectedMonth = month,
                             salaries = salaries,
                             categories = categories,
+                            monthEntries = entries,
                         )
                     }.collect { combined ->
                         _uiState.value = combined
@@ -89,6 +116,8 @@ class AppRootViewModel @Inject constructor(
             }
         }
     }
+
+    fun today(): LocalDate = dateProvider.today()
 
     fun selectPreviousMonth() {
         changeMonth(_selectedMonth.value.previous())
@@ -121,6 +150,99 @@ class AppRootViewModel @Inject constructor(
                 salaryRepository.setSalary(month, initialSalaryPaise)
             }
             settingsRepository.update { it.copy(onboardingCompleted = true) }
+        }
+    }
+
+    suspend fun createExpense(
+        amountPaise: Long,
+        title: String,
+        categoryId: Long,
+        method: PaymentMethod,
+        date: LocalDate,
+        note: String?,
+    ): ExpenseWriteResult = viewModelScope.async {
+        expenseRepository.createStandard(
+            amountPaise = amountPaise,
+            title = title,
+            categoryId = categoryId,
+            paymentMethod = method,
+            date = date,
+            note = note,
+        )
+    }.await()
+
+    suspend fun updateExpense(
+        id: Long,
+        amountPaise: Long,
+        title: String,
+        categoryId: Long,
+        method: PaymentMethod,
+        date: LocalDate,
+        note: String?,
+    ): ExpenseWriteResult = viewModelScope.async {
+        expenseRepository.updateStandard(
+            id = id,
+            amountPaise = amountPaise,
+            title = title,
+            categoryId = categoryId,
+            paymentMethod = method,
+            date = date,
+            note = note,
+        )
+    }.await()
+
+    suspend fun deleteExpense(id: Long): ExpenseEntry? = viewModelScope.async {
+        expenseRepository.deleteById(id)
+    }.await()
+
+    suspend fun undoDeleteExpense(entry: ExpenseEntry): ExpenseWriteResult = viewModelScope.async {
+        expenseRepository.restoreExact(entry)
+    }.await()
+
+    suspend fun isCategoryReferenced(categoryId: Long): Boolean =
+        categoryRepository.isReferenced(categoryId)
+
+    suspend fun hasDuplicateActiveCategory(
+        type: CategoryType,
+        name: String,
+        excludeId: Long? = null,
+    ): Boolean = categoryRepository.hasDuplicateActiveName(type, name, excludeId)
+
+    suspend fun saveCategory(
+        id: Long?,
+        name: String,
+        type: CategoryType,
+        malayalamLabel: String?,
+        iconKey: String,
+        colorHex: Long,
+        capPaise: Long?,
+    ): CategoryWriteResult = viewModelScope.async {
+        categoryRepository.save(
+            id = id,
+            name = name,
+            type = type,
+            malayalamLabel = malayalamLabel,
+            iconKey = iconKey,
+            colorHex = colorHex,
+            capPaise = capPaise,
+        )
+    }.await()
+
+    fun setCategoryArchived(categoryId: Long, archived: Boolean) {
+        viewModelScope.launch {
+            categoryRepository.setArchived(categoryId, archived)
+        }
+    }
+
+    fun swapCategoryOrder(firstId: Long, secondId: Long) {
+        viewModelScope.launch {
+            categoryRepository.swapOrder(firstId, secondId)
+        }
+    }
+
+    fun deleteUnusedCategory(categoryId: Long) {
+        viewModelScope.launch {
+            categoryRepository.deleteUnused(categoryId)
         }
     }
 

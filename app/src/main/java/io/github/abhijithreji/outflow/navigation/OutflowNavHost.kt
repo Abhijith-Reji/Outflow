@@ -9,26 +9,30 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PieChart
-import androidx.compose.material.icons.filled.ReceiptLong
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -36,13 +40,18 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import io.github.abhijithreji.outflow.core.designsystem.MonthSelectorBar
 import io.github.abhijithreji.outflow.core.designsystem.OutflowCard
 import io.github.abhijithreji.outflow.core.designsystem.OutflowEmptyState
 import io.github.abhijithreji.outflow.core.designsystem.OutflowWordmark
-import io.github.abhijithreji.outflow.core.designsystem.tabularNums
-import io.github.abhijithreji.outflow.core.money.Money
+import io.github.abhijithreji.outflow.core.time.MonthKey
+import io.github.abhijithreji.outflow.domain.model.ExpenseEntry
+import io.github.abhijithreji.outflow.domain.repository.ExpenseWriteResult
+import io.github.abhijithreji.outflow.feature.home.HomeScreen
+import io.github.abhijithreji.outflow.feature.ledger.LedgerScreen
+import io.github.abhijithreji.outflow.feature.ledger.QuickAddSheet
+import io.github.abhijithreji.outflow.feature.settings.CategoriesScreen
 import io.github.abhijithreji.outflow.feature.settings.SettingsScreen
+import kotlinx.coroutines.launch
 
 enum class OutflowTab(
     val route: String,
@@ -50,12 +59,13 @@ enum class OutflowTab(
     val icon: ImageVector,
 ) {
     HOME("home", "Home", Icons.Default.Home),
-    LEDGER("ledger", "Ledger", Icons.Default.ReceiptLong),
+    LEDGER("ledger", "Ledger", Icons.AutoMirrored.Filled.ReceiptLong),
     COMMITMENTS("commitments", "Commitments", Icons.Default.CalendarMonth),
     REPORTS("reports", "Reports", Icons.Default.PieChart),
 }
 
 private const val ROUTE_SETTINGS = "settings"
+private const val ROUTE_CATEGORIES = "settings/categories"
 
 @Composable
 fun OutflowNavHost(
@@ -67,8 +77,96 @@ fun OutflowNavHost(
     val currentRoute = backStackEntry?.destination?.route
     val showBottomBar = OutflowTab.entries.any { it.route == currentRoute }
 
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    var showQuickAdd by remember { mutableStateOf(false) }
+    var editingEntry by remember { mutableStateOf<ExpenseEntry?>(null) }
+    var isSavingEntry by remember { mutableStateOf(false) }
+    var quickAddError by remember { mutableStateOf<String?>(null) }
+
+    if (showQuickAdd) {
+        QuickAddSheet(
+            categories = uiState.categories,
+            showMalayalamLabels = uiState.settings.showMalayalamLabels,
+            defaultDate = viewModel.today(),
+            editingEntry = editingEntry,
+            isSaving = isSavingEntry,
+            errorMessage = quickAddError,
+            onDismiss = {
+                if (!isSavingEntry) {
+                    showQuickAdd = false
+                    editingEntry = null
+                    quickAddError = null
+                }
+            },
+            onSave = { amountPaise, title, categoryId, method, date, note ->
+                if (isSavingEntry) return@QuickAddSheet
+                val target = editingEntry
+                isSavingEntry = true
+                quickAddError = null
+                scope.launch {
+                    val result = if (target == null) {
+                        viewModel.createExpense(amountPaise, title, categoryId, method, date, note)
+                    } else {
+                        viewModel.updateExpense(target.id, amountPaise, title, categoryId, method, date, note)
+                    }
+                    isSavingEntry = false
+                    when (result) {
+                        is ExpenseWriteResult.Success -> {
+                            showQuickAdd = false
+                            editingEntry = null
+                            val savedMonth = MonthKey.fromDate(result.entry.date)
+                            val msg = when {
+                                savedMonth != uiState.selectedMonth -> "Saved to ${savedMonth.displayLabel()}"
+                                target == null -> "Entry saved"
+                                else -> "Entry updated"
+                            }
+                            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+                        }
+                        is ExpenseWriteResult.Error -> {
+                            quickAddError = result.message
+                        }
+                    }
+                }
+            },
+            onDelete = { target ->
+                if (isSavingEntry) return@QuickAddSheet
+                isSavingEntry = true
+                quickAddError = null
+                scope.launch {
+                    val deleted = viewModel.deleteExpense(target.id)
+                    isSavingEntry = false
+                    if (deleted != null) {
+                        showQuickAdd = false
+                        editingEntry = null
+                        val action = snackbarHostState.showSnackbar(
+                            message = "Entry deleted",
+                            actionLabel = "Undo",
+                            duration = SnackbarDuration.Long,
+                        )
+                        if (action == SnackbarResult.ActionPerformed) {
+                            when (val restored = viewModel.undoDeleteExpense(deleted)) {
+                                is ExpenseWriteResult.Error -> {
+                                    snackbarHostState.showSnackbar(
+                                        message = "Could not restore entry: ${restored.message}",
+                                        duration = SnackbarDuration.Short,
+                                    )
+                                }
+                                is ExpenseWriteResult.Success -> Unit
+                            }
+                        }
+                    } else {
+                        quickAddError = "Entry could not be deleted."
+                    }
+                }
+            },
+        )
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
             if (showBottomBar) {
                 NavigationBar(
@@ -101,63 +199,39 @@ fun OutflowNavHost(
             modifier = Modifier.padding(innerPadding),
         ) {
             composable(OutflowTab.HOME.route) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    MonthSelectorBar(
-                        monthKey = uiState.selectedMonth,
-                        onPrevious = viewModel::selectPreviousMonth,
-                        onNext = viewModel::selectNextMonth,
-                        trailing = {
-                            IconButton(onClick = { navController.navigate(ROUTE_SETTINGS) }) {
-                                Icon(Icons.Default.Settings, contentDescription = "Open settings")
-                            }
-                        },
-                    )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        OutflowCard {
-                            Text(
-                                text = "Salary this month",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = uiState.selectedSalaryPaise?.let(Money::formatInr) ?: "Not set",
-                                style = MaterialTheme.typography.headlineMedium.tabularNums().copy(
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                            )
-                        }
-                        OutflowEmptyState(
-                            title = "Home dashboard lands in Commit 1D",
-                            body = "Encrypted storage, onboarding, theme, navigation, and screenshot blocking are live. Quick Add, Ledger, Categories, and full Home totals are next.",
-                            action = {
-                                Button(onClick = { navController.navigate(ROUTE_SETTINGS) }) {
-                                    Text("Open Settings")
-                                }
-                            },
-                        )
-                    }
-                }
+                HomeScreen(
+                    summary = uiState.monthlySummary,
+                    showMalayalamLabels = uiState.settings.showMalayalamLabels,
+                    onPreviousMonth = viewModel::selectPreviousMonth,
+                    onNextMonth = viewModel::selectNextMonth,
+                    onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
+                    onSaveSalary = viewModel::setSalaryForSelectedMonth,
+                    onQuickAdd = {
+                        editingEntry = null
+                        quickAddError = null
+                        showQuickAdd = true
+                    },
+                )
             }
 
             composable(OutflowTab.LEDGER.route) {
-                OutflowEmptyState(
-                    title = "Ledger arrives in Commit 1D",
-                    body = "Quick Add modal sheet, search, combined filters, cross-month edit, and Undo delete are next.",
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Default.ReceiptLong,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(40.dp),
-                        )
+                LedgerScreen(
+                    month = uiState.selectedMonth,
+                    entries = uiState.monthEntries,
+                    categories = uiState.categories,
+                    showMalayalamLabels = uiState.settings.showMalayalamLabels,
+                    onPreviousMonth = viewModel::selectPreviousMonth,
+                    onNextMonth = viewModel::selectNextMonth,
+                    onQuickAdd = {
+                        editingEntry = null
+                        quickAddError = null
+                        showQuickAdd = true
                     },
-                    modifier = Modifier.fillMaxSize(),
+                    onEditEntry = { entry ->
+                        editingEntry = entry
+                        quickAddError = null
+                        showQuickAdd = true
+                    },
                 )
             }
 
@@ -200,11 +274,25 @@ fun OutflowNavHost(
                     activeCategoryCount = uiState.activeCategoryCount,
                     settings = uiState.settings,
                     onBack = { navController.popBackStack() },
+                    onOpenCategories = { navController.navigate(ROUTE_CATEGORIES) },
                     onSaveSalary = viewModel::setSalaryForSelectedMonth,
                     onThemeModeChange = viewModel::setThemeMode,
                     onFontScaleChange = viewModel::setFontScale,
                     onMalayalamToggle = viewModel::setShowMalayalamLabels,
                     onScreenshotBlockingToggle = viewModel::setScreenshotBlockingEnabled,
+                )
+            }
+
+            composable(ROUTE_CATEGORIES) {
+                CategoriesScreen(
+                    categories = uiState.categories,
+                    onBack = { navController.popBackStack() },
+                    checkReferenced = viewModel::isCategoryReferenced,
+                    checkDuplicateActive = viewModel::hasDuplicateActiveCategory,
+                    onSave = viewModel::saveCategory,
+                    onSetArchived = viewModel::setCategoryArchived,
+                    onSwapOrder = viewModel::swapCategoryOrder,
+                    onDeleteUnused = viewModel::deleteUnusedCategory,
                 )
             }
         }

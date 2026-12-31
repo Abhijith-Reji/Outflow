@@ -72,6 +72,7 @@ fun SettingsScreen(
     activeCategoryCount: Int,
     settings: PortableSettings,
     onBack: () -> Unit,
+    onOpenCategories: () -> Unit,
     onSaveSalary: (Long) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onFontScaleChange: (FontScaleOption) -> Unit,
@@ -134,8 +135,8 @@ fun SettingsScreen(
                 SettingsRow(
                     icon = Icons.Default.Category,
                     title = "Categories",
-                    subtitle = "$activeCategoryCount active · Full manager in Commit 1D",
-                    onClick = null,
+                    subtitle = "$activeCategoryCount active · Caps & Malayalam labels",
+                    onClick = onOpenCategories,
                 )
                 HorizontalDivider(
                     modifier = Modifier.padding(vertical = 10.dp),
