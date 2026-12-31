@@ -92,6 +92,7 @@ import io.github.abhijithreji.outflow.feature.lock.AppLockViewModel
 import io.github.abhijithreji.outflow.feature.reports.ReportsScreen
 import io.github.abhijithreji.outflow.feature.settings.AboutScreen
 import io.github.abhijithreji.outflow.feature.settings.CategoriesScreen
+import io.github.abhijithreji.outflow.feature.settings.SecuritySettingsScreen
 import io.github.abhijithreji.outflow.feature.settings.SettingsScreen
 import kotlinx.coroutines.launch
 
@@ -109,6 +110,7 @@ enum class OutflowTab(
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_CATEGORIES = "settings/categories"
 private const val ROUTE_BACKUP = "settings/backup"
+private const val ROUTE_SECURITY = "settings/security"
 private const val ROUTE_ABOUT = "settings/about"
 private const val ROUTE_COMMITMENT_DETAIL = "commitments/{templateId}"
 
@@ -119,6 +121,7 @@ private fun isDetailRoute(route: String?): Boolean =
     route == ROUTE_SETTINGS ||
         route == ROUTE_CATEGORIES ||
         route == ROUTE_BACKUP ||
+        route == ROUTE_SECURITY ||
         route == ROUTE_ABOUT ||
         route == ROUTE_COMMITMENT_DETAIL
 
@@ -1080,6 +1083,26 @@ fun OutflowNavHost(
                         }
                     },
                     onOpenAbout = { navController.navigate(ROUTE_ABOUT) },
+                    onOpenSecurity = { navController.navigate(ROUTE_SECURITY) },
+                )
+            }
+
+            composable(ROUTE_SECURITY) {
+                SecuritySettingsScreen(
+                    settings = uiState.settings,
+                    appLockState = appLockState,
+                    onBack = { navController.popBackStack() },
+                    onEnableAppLock = {
+                        appLockSetupTitle = "Set up App Lock"
+                        showAppLockSetup = true
+                    },
+                    onChangeAppLockPin = { appLockVerifyPurpose = "CHANGE" },
+                    onDisableAppLock = { appLockVerifyPurpose = "DISABLE" },
+                    onBiometricToggle = { enabled ->
+                        appLockViewModel.setBiometricEnabled(enabled)
+                    },
+                    onScreenshotBlockingToggle = viewModel::setScreenshotBlockingEnabled,
+                    onAutoLockTimeoutChange = viewModel::setAutoLockTimeoutKey,
                 )
             }
 

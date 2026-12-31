@@ -100,6 +100,7 @@ fun SettingsScreen(
     onAppLockBiometricToggle: (Boolean) -> Unit = {},
     onOpenReportsExport: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
+    onOpenSecurity: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var showSalaryDialog by remember { mutableStateOf(false) }
@@ -245,94 +246,15 @@ fun SettingsScreen(
             }
 
             OutflowCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Security,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 14.dp),
-                    ) {
-                        Text(
-                            text = "Screenshot blocking",
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        Text(
-                            text = "Hides Outflow from screenshots and Recents (FLAG_SECURE + modal sheets)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = settings.screenshotBlockingEnabled,
-                        onCheckedChange = onScreenshotBlockingToggle,
-                    )
-                }
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 10.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant,
+                val timeoutLabel = AutoLockTimeout.fromKey(settings.autoLockTimeoutKey).label
+                val lockLabel = if (appLockState.isEnabled) "PIN active · $timeoutLabel" else "PIN off"
+                val secureLabel = if (settings.screenshotBlockingEnabled) "Screenshots blocked" else "Screenshots allowed"
+                SettingsRow(
+                    icon = Icons.Default.Security,
+                    title = "Security & Auto-Lock",
+                    subtitle = "$lockLabel · $secureLabel",
+                    onClick = onOpenSecurity,
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(text = "App Lock", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = if (appLockState.isEnabled) {
-                                "PIN lock active · ${AutoLockTimeout.fromKey(settings.autoLockTimeoutKey).label}"
-                            } else {
-                                "Require a 4–6 digit PIN (or biometric) to open Outflow"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = appLockState.isEnabled,
-                        onCheckedChange = { enable ->
-                            if (enable) onEnableAppLock() else onDisableAppLock()
-                        },
-                    )
-                }
-                if (appLockState.isEnabled) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "Auto-lock timeout",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AutoLockTimeout.entries.forEach { option ->
-                            FilterChip(
-                                selected = settings.autoLockTimeoutKey == option.key,
-                                onClick = { onAutoLockTimeoutChange(option.key) },
-                                label = { Text(option.label) },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Strong biometric unlock", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                        Switch(
-                            checked = appLockState.biometricEnabled,
-                            onCheckedChange = onAppLockBiometricToggle,
-                        )
-                    }
-                    TextButton(onClick = onChangeAppLockPin) {
-                        Text("Change PIN")
-                    }
-                }
             }
 
             OutflowCard {

@@ -18,12 +18,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FileDownload
-import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.IosShare
+import androidx.compose.material.icons.filled.TableView
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -79,7 +80,6 @@ import io.github.abhijithreji.outflow.data.export.CsvExporter
 import io.github.abhijithreji.outflow.data.export.ExcelExporter
 import io.github.abhijithreji.outflow.data.export.ReportSnapshotBuilder
 import io.github.abhijithreji.outflow.domain.model.Category
-import io.github.abhijithreji.outflow.domain.model.CategoryType
 import io.github.abhijithreji.outflow.domain.model.CommitmentTemplate
 import io.github.abhijithreji.outflow.domain.model.ExpenseEntry
 import io.github.abhijithreji.outflow.domain.model.MonthlySalary
@@ -92,6 +92,13 @@ import java.math.RoundingMode
 
 private enum class ExportFormat { XLSX, CSV }
 
+/**
+ * Reports screen matching Stitch `07-01` hierarchy:
+ * 1. Spending by category donut (center total) + accessible list
+ * 2. 6-month comparison (Salary / Spent / Saved 3-series Vico bar chart)
+ * 3. Monthly totals (with Cap utilization & separate Card amount due)
+ * 4. Side-by-side Excel / CSV export pill buttons
+ */
 @Composable
 fun ReportsScreen(
     selectedMonth: MonthKey,
@@ -224,317 +231,416 @@ fun ReportsScreen(
     val summary = snapshot.summary
     val totalSpending = summary.spentPaise
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Reports",
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            MonthSelectorBar(
-                monthKey = selectedMonth,
-                onPrevious = onPreviousMonth,
-                onNext = onNextMonth,
-            )
-        }
-
-        // Totals card (matches Home exactly via shared MonthlySummaryCalculator)
-        item {
-            OutflowCard {
-                Text("Monthly summary", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
-                Spacer(Modifier.height(10.dp))
-                ReportMetricRow("Salary", summary.salaryPaise?.let(Money::formatInr) ?: "Not set")
-                ReportMetricRow("Spent", Money.formatInr(summary.spentPaise))
-                ReportMetricRow("Saved", Money.formatInr(summary.savedPaise), semantic.savings)
-                ReportMetricRow("Still due", Money.formatInr(summary.stillDuePaise))
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                ReportMetricRow(
-                    label = "Safe to spend",
-                    value = summary.safeToSpendPaise?.let(Money::formatInr) ?: "Unavailable",
-                    valueColor = when {
-                        summary.isNegativeBudget -> semantic.error
-                        summary.safeToSpendPaise != null -> MaterialTheme.colorScheme.primary
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    bold = true,
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = buildString {
-                        append("Outside Safe to spend · Card due: ${Money.formatInr(summary.cardDueKnownPaise)}")
-                        if (summary.cardUnknownCount > 0) append(" (+${summary.cardUnknownCount} unknown)")
-                        append(" · Settlements posted: ${Money.formatInr(summary.settlementTotalPaise)}")
-                        if (summary.earlierOverduePaise > 0L) append(" · Earlier overdue: ${Money.formatInr(summary.earlierOverduePaise)}")
-                    },
-                    style = MaterialTheme.typography.bodySmall.tabularNums(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
-        // Spending Donut + Accessible Breakdown
-        item {
-            OutflowCard {
-                Text("Spending breakdown", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
-                Text(
-                    text = "Standard Expense & Commitment entries only (excludes settlements and savings).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(12.dp))
-                if (spendingBreakdown.isEmpty()) {
-                    OutflowEmptyState(
-                        title = "No spending recorded",
-                        body = "Add expenses or pay commitments in ${selectedMonth.displayLabel()} to see category shares.",
-                    )
-                } else {
-                    val pieProducer = remember { PieChartModelProducer() }
-                    LaunchedEffect(spendingBreakdown) {
-                        pieProducer.runTransaction {
-                            pieModel {
-                                series(spendingBreakdown.map { it.second / 100.0 })
-                            }
-                        }
-                    }
-                    val slices = remember(spendingBreakdown) {
-                        spendingBreakdown.map { (cat, _) ->
-                            PieChart.Slice(fill = Fill(Color(cat.colorHex)))
-                        }
-                    }
-                    val pieChart = rememberPieChart(
-                        sliceProvider = PieChart.SliceProvider.series(slices),
-                        outerSize = PieSize.Outer.Fill,
-                        innerSize = PieSize.Inner.fixed(52.dp),
-                    )
-                    val summaryDesc = spendingBreakdown.joinToString("; ") { (cat, paise) ->
-                        val pct = if (totalSpending > 0L) {
-                            BigDecimal.valueOf(paise * 100L)
-                                .divide(BigDecimal.valueOf(totalSpending), 1, RoundingMode.HALF_UP)
-                        } else BigDecimal.ZERO
-                        "${cat.name}: ${Money.formatInr(paise)} ($pct%)"
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .semantics { contentDescription = "Spending donut chart. $summaryDesc" },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        PieChartHost(
-                            chart = pieChart,
-                            modelProducer = pieProducer,
-                            modifier = Modifier.size(196.dp),
-                        )
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    spendingBreakdown.forEach { (cat, paise) ->
-                        val pct = if (totalSpending > 0L) {
-                            BigDecimal.valueOf(paise * 100L)
-                                .divide(BigDecimal.valueOf(totalSpending), 1, RoundingMode.HALF_UP)
-                                .toPlainString()
-                        } else "0.0"
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(10.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(cat.colorHex)),
-                            )
-                            Text(
-                                text = cat.displayName(showMalayalamLabels),
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(horizontal = 10.dp),
-                            )
-                            Text(
-                                text = "$pct% · ${Money.formatInr(paise)}",
-                                style = MaterialTheme.typography.bodyMedium.tabularNums().copy(fontWeight = FontWeight.Medium),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 6-Month Comparison (Vico Cartesian Column Chart + accessible table)
-        item {
-            OutflowCard {
-                Text("6-month comparison", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
-                Text(
-                    text = "Ending ${selectedMonth.displayLabel()} · Spent (blue) vs Saved (green)",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(12.dp))
-                val hasAnyData = sixMonthPoints.any { it.spentPaise > 0L || it.savedPaise > 0L }
-                if (!hasAnyData) {
-                    Text(
-                        text = "No spending or savings recorded in the last 6 months.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    val barProducer = remember { CartesianChartModelProducer() }
-                    LaunchedEffect(sixMonthPoints) {
-                        barProducer.runTransaction {
-                            columnModel {
-                                series(sixMonthPoints.map { it.spentPaise / 100.0 })
-                                series(sixMonthPoints.map { it.savedPaise / 100.0 })
-                            }
-                        }
-                    }
-                    val spentCol = rememberLineComponent(
-                        fill = Fill(MaterialTheme.colorScheme.primary),
-                        thickness = 12.dp,
-                        shape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp),
-                    )
-                    val savedCol = rememberLineComponent(
-                        fill = Fill(semantic.savings),
-                        thickness = 12.dp,
-                        shape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp),
-                    )
-                    val labelStyle = TextStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                    val labelComp = rememberTextComponent(style = labelStyle)
-                    val monthLabels = remember(sixMonthPoints) { sixMonthPoints.map { it.monthKey.shortLabel() } }
-                    val bottomFormatter = remember(monthLabels) {
-                        CartesianValueFormatter { _, value, _ ->
-                            monthLabels.getOrElse(value.toInt()) { "" }
-                        }
-                    }
-                    val chart = rememberCartesianChart(
-                        rememberColumnCartesianLayer(
-                            columnProvider = ColumnCartesianLayer.ColumnProvider.series(spentCol, savedCol),
-                        ),
-                        startAxis = VerticalAxis.rememberStart(label = labelComp),
-                        bottomAxis = HorizontalAxis.rememberBottom(
-                            label = labelComp,
-                            valueFormatter = bottomFormatter,
-                        ),
-                    )
-                    CartesianChartHost(
-                        chart = chart,
-                        modelProducer = barProducer,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(210.dp),
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Header bar matching Stitch 07-01
+        MonthSelectorBar(
+            monthKey = selectedMonth,
+            onPrevious = onPreviousMonth,
+            onNext = onNextMonth,
+            trailing = {
+                IconButton(
+                    enabled = !isExporting,
+                    onClick = { pendingNoticeFormat = ExportFormat.XLSX },
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.IosShare,
+                        contentDescription = "Export report",
                     )
                 }
-                Spacer(Modifier.height(10.dp))
-                sixMonthPoints.forEach { pt ->
+            },
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // 1. Spending by category Donut + Accessible list
+            item {
+                OutflowCard {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 3.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(pt.monthKey.shortLabel() + " ${pt.monthKey.year}", style = MaterialTheme.typography.bodySmall)
                         Text(
-                            text = buildString {
-                                append("Sal: ${pt.salaryPaise?.let(Money::formatInr) ?: "Unset"}")
-                                append(" · Sp: ${Money.formatInr(pt.spentPaise)}")
-                                append(" · Sv: ${Money.formatInr(pt.savedPaise)}")
-                            },
-                            style = MaterialTheme.typography.bodySmall.tabularNums(),
+                            text = "Spending by category",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                        Text(
+                            text = "Total ${Money.formatInr(totalSpending)}",
+                            style = MaterialTheme.typography.labelMedium.tabularNums(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                }
-            }
-        }
-
-        // Cap Utilization
-        if (summary.capSummaries.isNotEmpty()) {
-            item {
-                OutflowCard {
-                    Text("Category caps", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
-                    Spacer(Modifier.height(10.dp))
-                    summary.capSummaries.forEach { cap ->
-                        val isSavings = cap.category.type == CategoryType.SAVINGS
-                        val barColor = when (cap.usage.status) {
-                            CapStatus.OVER_CAP -> semantic.error
-                            CapStatus.WARNING -> semantic.warning
-                            CapStatus.NORMAL -> if (isSavings) semantic.savings else MaterialTheme.colorScheme.primary
+                    Spacer(Modifier.height(12.dp))
+                    if (spendingBreakdown.isEmpty()) {
+                        OutflowEmptyState(
+                            title = "No spending recorded",
+                            body = "Add expenses or pay commitments in ${selectedMonth.displayLabel()} to see category shares.",
+                        )
+                    } else {
+                        val pieProducer = remember { PieChartModelProducer() }
+                        LaunchedEffect(spendingBreakdown) {
+                            pieProducer.runTransaction {
+                                pieModel {
+                                    series(spendingBreakdown.map { it.second / 100.0 })
+                                }
+                            }
                         }
-                        val statusText = when {
-                            isSavings -> "Savings goal · ${cap.usage.status.name.lowercase().replaceFirstChar { it.uppercase() }}"
-                            cap.usage.status == CapStatus.OVER_CAP -> "Over cap"
-                            cap.usage.status == CapStatus.WARNING -> "Near cap"
-                            else -> "Within cap"
+                        val slices = remember(spendingBreakdown) {
+                            spendingBreakdown.map { (cat, _) ->
+                                PieChart.Slice(fill = Fill(Color(cat.colorHex)))
+                            }
                         }
-                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(cap.category.displayName(showMalayalamLabels), style = MaterialTheme.typography.bodyMedium)
+                        val pieChart = rememberPieChart(
+                            sliceProvider = PieChart.SliceProvider.series(slices),
+                            outerSize = PieSize.Outer.Fill,
+                            innerSize = PieSize.Inner.fixed(56.dp),
+                        )
+                        val summaryDesc = spendingBreakdown.joinToString("; ") { (cat, paise) ->
+                            val pct = if (totalSpending > 0L) {
+                                BigDecimal.valueOf(paise * 100L)
+                                    .divide(BigDecimal.valueOf(totalSpending), 0, RoundingMode.HALF_UP)
+                            } else BigDecimal.ZERO
+                            "${cat.name} $pct%"
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics {
+                                    contentDescription = "Spending donut chart totaling ${Money.formatInr(totalSpending)}: $summaryDesc"
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            PieChartHost(
+                                chart = pieChart,
+                                modelProducer = pieProducer,
+                                modifier = Modifier.size(180.dp),
+                            )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
-                                    text = "${Money.formatInr(cap.usage.actualPaise)} / ${Money.formatInr(cap.usage.capPaise)} · $statusText",
-                                    style = MaterialTheme.typography.bodySmall.tabularNums(),
-                                    color = barColor,
+                                    text = "Spent",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = Money.formatInr(totalSpending),
+                                    style = MaterialTheme.typography.titleMedium.tabularNums().copy(fontWeight = FontWeight.Bold),
                                 )
                             }
-                            Spacer(Modifier.height(4.dp))
-                            LinearProgressIndicator(
-                                progress = { cap.usage.progressFraction },
-                                color = barColor,
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Spacer(Modifier.height(10.dp))
+                        spendingBreakdown.forEach { (cat, paise) ->
+                            val pct = if (totalSpending > 0L) {
+                                BigDecimal.valueOf(paise * 100L)
+                                    .divide(BigDecimal.valueOf(totalSpending), 0, RoundingMode.HALF_UP)
+                                    .toPlainString()
+                            } else "0"
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(6.dp)
-                                    .clip(RoundedCornerShape(999.dp)),
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(cat.colorHex)),
+                                )
+                                Text(
+                                    text = cat.displayName(showMalayalamLabels),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(horizontal = 10.dp),
+                                )
+                                Text(
+                                    text = "${Money.formatInr(paise)} · $pct%",
+                                    style = MaterialTheme.typography.bodyMedium.tabularNums(),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. 6-month comparison (Salary / Spent / Saved)
+            item {
+                val rangeLabel = if (sixMonthPoints.size == 6) {
+                    "${sixMonthPoints.first().monthKey.shortLabel()}–${sixMonthPoints.last().monthKey.shortLabel()} ${selectedMonth.year}"
+                } else ""
+                OutflowCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "6-month comparison",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                        Text(
+                            text = rangeLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        LegendSwatch(MaterialTheme.colorScheme.primary, "Salary")
+                        LegendSwatch(semantic.warning, "Spent")
+                        LegendSwatch(semantic.savings, "Saved")
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    val hasAnyData = sixMonthPoints.any {
+                        (it.salaryPaise ?: 0L) > 0L || it.spentPaise > 0L || it.savedPaise > 0L
+                    }
+                    if (!hasAnyData) {
+                        Text(
+                            text = "No salary, spending, or savings recorded in the last 6 months.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        val barProducer = remember { CartesianChartModelProducer() }
+                        LaunchedEffect(sixMonthPoints) {
+                            barProducer.runTransaction {
+                                columnModel {
+                                    series(sixMonthPoints.map { (it.salaryPaise ?: 0L) / 100.0 })
+                                    series(sixMonthPoints.map { it.spentPaise / 100.0 })
+                                    series(sixMonthPoints.map { it.savedPaise / 100.0 })
+                                }
+                            }
+                        }
+                        val salaryCol = rememberLineComponent(
+                            fill = Fill(MaterialTheme.colorScheme.primary),
+                            thickness = 7.dp,
+                            shape = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp),
+                        )
+                        val spentCol = rememberLineComponent(
+                            fill = Fill(semantic.warning),
+                            thickness = 7.dp,
+                            shape = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp),
+                        )
+                        val savedCol = rememberLineComponent(
+                            fill = Fill(semantic.savings),
+                            thickness = 7.dp,
+                            shape = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp),
+                        )
+                        val labelStyle = TextStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        val labelComp = rememberTextComponent(style = labelStyle)
+                        val monthLabels = remember(sixMonthPoints) { sixMonthPoints.map { it.monthKey.shortLabel() } }
+                        val bottomFormatter = remember(monthLabels) {
+                            CartesianValueFormatter { _, value, _ ->
+                                monthLabels.getOrElse(value.toInt()) { "" }
+                            }
+                        }
+                        val chart = rememberCartesianChart(
+                            rememberColumnCartesianLayer(
+                                columnProvider = ColumnCartesianLayer.ColumnProvider.series(salaryCol, spentCol, savedCol),
+                            ),
+                            startAxis = VerticalAxis.rememberStart(label = labelComp),
+                            bottomAxis = HorizontalAxis.rememberBottom(
+                                label = labelComp,
+                                valueFormatter = bottomFormatter,
+                            ),
+                        )
+                        CartesianChartHost(
+                            chart = chart,
+                            modelProducer = barProducer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(200.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "${selectedMonth.shortLabel()} ${selectedMonth.year}: Salary ${summary.salaryPaise?.let(Money::formatInr) ?: "Unset"} · Spent ${Money.formatInr(summary.spentPaise)} · Saved ${Money.formatInr(summary.savedPaise)}",
+                        style = MaterialTheme.typography.bodySmall.tabularNums(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    sixMonthPoints.dropLast(1).forEach { pt ->
+                        if (pt.salaryPaise != null || pt.spentPaise > 0L || pt.savedPaise > 0L) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("${pt.monthKey.shortLabel()} ${pt.monthKey.year}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    text = "Sal ${pt.salaryPaise?.let(Money::formatInr) ?: "Unset"} · Sp ${Money.formatInr(pt.spentPaise)} · Sv ${Money.formatInr(pt.savedPaise)}",
+                                    style = MaterialTheme.typography.bodySmall.tabularNums(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Monthly Totals (with Cap utilization & Card due)
+            item {
+                OutflowCard {
+                    Text(
+                        text = "Monthly totals",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    ReportMetricRow("Salary", summary.salaryPaise?.let(Money::formatInr) ?: "Not set")
+                    ReportMetricRow("Spent", Money.formatInr(summary.spentPaise))
+                    ReportMetricRow("Saved", Money.formatInr(summary.savedPaise), semantic.savings)
+                    ReportMetricRow("Still due", Money.formatInr(summary.stillDuePaise))
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    ReportMetricRow(
+                        label = "Safe to spend",
+                        value = summary.safeToSpendPaise?.let(Money::formatInr) ?: "Unavailable",
+                        valueColor = when {
+                            summary.isNegativeBudget -> semantic.error
+                            summary.safeToSpendPaise != null -> semantic.savings
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        bold = true,
+                    )
+
+                    if (summary.capSummaries.isNotEmpty()) {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        Text(
+                            text = "Cap utilization",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        summary.capSummaries.forEach { cap ->
+                            val pctColor = when (cap.usage.status) {
+                                CapStatus.OVER_CAP -> semantic.error
+                                CapStatus.WARNING -> semantic.warning
+                                CapStatus.NORMAL -> semantic.savings
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 3.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "${cap.category.displayName(showMalayalamLabels)} (${Money.formatInr(cap.usage.actualPaise)} / ${Money.formatInr(cap.usage.capPaise)})",
+                                    style = MaterialTheme.typography.bodySmall.tabularNums(),
+                                )
+                                Text(
+                                    text = cap.usage.displayPercent,
+                                    style = MaterialTheme.typography.labelMedium.tabularNums().copy(fontWeight = FontWeight.SemiBold),
+                                    color = pctColor,
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = buildString {
+                                append("Card amount due (outside Safe to spend)")
+                                if (summary.cardUnknownCount > 0) append(" · +${summary.cardUnknownCount} unknown")
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        )
+                        Text(
+                            text = Money.formatInr(summary.cardDueKnownPaise),
+                            style = MaterialTheme.typography.labelLarge.tabularNums().copy(fontWeight = FontWeight.SemiBold),
+                        )
+                    }
+                    if (summary.earlierOverduePaise > 0L) {
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "Earlier overdue (outside Safe to spend)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = semantic.error,
+                            )
+                            Text(
+                                text = Money.formatInr(summary.earlierOverduePaise),
+                                style = MaterialTheme.typography.labelLarge.tabularNums(),
+                                color = semantic.error,
                             )
                         }
                     }
                 }
             }
-        }
 
-        // Exports
-        item {
-            OutflowCard {
-                Text("Exports (unencrypted)", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
-                Text(
-                    text = "Saved through Android's file picker. Exports are report-only and cannot be restored.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            // 4. Side-by-side Export Actions (matching Stitch 07-01)
+            item {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Button(
                         enabled = !isExporting,
                         onClick = { pendingNoticeFormat = ExportFormat.XLSX },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier
+                            .weight(1.25f)
+                            .height(50.dp),
                     ) {
-                        Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.TableView, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(6.dp))
-                        Text(if (isExporting) "Saving..." else "Excel (.xlsx)")
+                        Text(
+                            text = if (isExporting) "Saving..." else "Export Excel (.xlsx)",
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                     OutlinedButton(
                         enabled = !isExporting,
                         onClick = { pendingNoticeFormat = ExportFormat.CSV },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier
+                            .weight(0.75f)
+                            .height(50.dp),
                     ) {
-                        Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text("CSV (.csv)")
+                        Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.size(4.dp))
+                        Text(
+                            text = "Export CSV",
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LegendSwatch(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(color),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

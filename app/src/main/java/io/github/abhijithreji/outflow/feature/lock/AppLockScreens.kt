@@ -10,6 +10,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -67,12 +68,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
-import io.github.abhijithreji.outflow.core.designsystem.OutflowWordmark
 import io.github.abhijithreji.outflow.core.designsystem.SecureDialog
 import io.github.abhijithreji.outflow.core.designsystem.SecureModalBottomSheet
 import io.github.abhijithreji.outflow.core.designsystem.tabularNums
 import io.github.abhijithreji.outflow.core.security.AppLockEngine
 import io.github.abhijithreji.outflow.core.security.SystemAuthHelper
+import io.github.abhijithreji.outflow.feature.settings.OutflowMarkBadge
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -172,29 +173,55 @@ fun AppLockScreen(
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Spacer(Modifier.height(28.dp))
-                OutflowWordmark()
-                Spacer(Modifier.height(36.dp))
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center,
+                Spacer(Modifier.height(24.dp))
+                OutflowMarkBadge(size = 56.dp)
+                Spacer(Modifier.height(14.dp))
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Lock,
-                        contentDescription = "Outflow locked",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(26.dp),
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = "Outflow locked",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = "App Lock",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(14.dp))
                 Text(
                     text = "Enter your PIN",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                 )
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(4.dp))
+                val ordinal = when (knownPinLength) {
+                    4 -> "4th"
+                    5 -> "5th"
+                    6 -> "6th"
+                    else -> null
+                }
+                Text(
+                    text = if (ordinal != null) {
+                        "Unlocks automatically on the $ordinal digit"
+                    } else {
+                        "Enter 4–6 digits and tap Unlock"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(28.dp))
                 Box(modifier = Modifier.offset { IntOffset(shakeOffset.value.roundToInt(), 0) }) {
                     PinDotsRow(
                         length = pin.length,
@@ -202,13 +229,12 @@ fun AppLockScreen(
                         isError = uiState.errorMessage != null && !lockedOut,
                     )
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
                 val helper = when {
                     lockedOut -> "Too many attempts · try again in ${uiState.lockoutRemainingSec}s"
                     uiState.isBusy -> "Unlocking..."
                     uiState.errorMessage != null -> uiState.errorMessage
-                    knownPinLength != null -> " "
-                    else -> "Enter 4–6 digits and tap Unlock"
+                    else -> " "
                 }
                 Text(
                     text = helper,
@@ -219,7 +245,7 @@ fun AppLockScreen(
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.height(36.dp),
+                    modifier = Modifier.height(24.dp),
                 )
             }
 
@@ -253,7 +279,7 @@ fun AppLockScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (uiState.biometricEnabled && strongBioAvailable && activity != null) {
-                        IconButton(
+                        Surface(
                             onClick = {
                                 SystemAuthHelper.promptStrongBiometric(
                                     activity = activity,
@@ -261,35 +287,50 @@ fun AppLockScreen(
                                     onFallbackOrCancel = {},
                                 )
                             },
-                            modifier = Modifier.size(72.dp),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.size(68.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Fingerprint,
-                                contentDescription = "Unlock with biometric",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(32.dp),
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Fingerprint,
+                                    contentDescription = "Unlock with biometric",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(30.dp),
+                                )
+                            }
                         }
                     } else {
-                        Spacer(Modifier.size(72.dp))
+                        Spacer(Modifier.size(68.dp))
                     }
                     KeypadButton(
                         label = "0",
                         enabled = keypadEnabled && pin.length < maxDigits,
                         onClick = { appendDigit("0") },
                     )
-                    IconButton(
-                        enabled = keypadEnabled && pin.isNotEmpty(),
+                    Surface(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             pin = pin.dropLast(1)
                         },
-                        modifier = Modifier.size(72.dp),
+                        enabled = keypadEnabled && pin.isNotEmpty(),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.size(68.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Backspace,
-                            contentDescription = "Delete last digit",
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Backspace,
+                                contentDescription = "Delete last digit",
+                                tint = if (keypadEnabled && pin.isNotEmpty()) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                },
+                            )
+                        }
                     }
                 }
 
@@ -480,16 +521,25 @@ private fun KeypadButton(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    FilledTonalButton(
+    Surface(
         onClick = onClick,
         enabled = enabled,
         shape = CircleShape,
-        modifier = Modifier.size(72.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.size(68.dp),
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.headlineSmall.tabularNums().copy(fontWeight = FontWeight.Medium),
-        )
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.headlineSmall.tabularNums().copy(fontWeight = FontWeight.Medium),
+                color = if (enabled) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                },
+            )
+        }
     }
 }
 

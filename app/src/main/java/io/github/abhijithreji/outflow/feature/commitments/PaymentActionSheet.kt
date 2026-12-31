@@ -17,8 +17,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -197,11 +199,56 @@ fun PaymentActionSheet(
                 text = if (isEditMode) "Edit linked payment" else "Mark as paid",
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
             )
-            Text(
-                text = "${template.title} · Due ${payment.dueDate.format(PAY_DATE_FMT)}",
-                style = MaterialTheme.typography.bodySmall.tabularNums(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            // Summary card matching Stitch 05-02
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val headerTitle = buildString {
+                            append(template.title)
+                            payment.installmentNumber?.let { append(" · #$it") }
+                        }
+                        Text(
+                            text = headerTitle,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            Text(
+                                text = template.type.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = parsedAmount?.let(Money::formatInr) ?: Money.formatInr(payment.amountPaise ?: template.amountPaise),
+                        style = MaterialTheme.typography.headlineLarge.tabularNums().copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    val dueMeta = buildString {
+                        append("Original due: ${payment.dueDate.format(PAY_DATE_FMT)}")
+                        template.institution?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
+                    }
+                    Text(
+                        text = dueMeta,
+                        style = MaterialTheme.typography.bodySmall.tabularNums(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
 
             OutlinedTextField(
                 value = amountText,
@@ -250,57 +297,78 @@ fun PaymentActionSheet(
 
             if (template.type == CommitmentType.LOAN_EMI && estimate != null) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = if (estimate.isInsufficientEmi || estimate.hasResidualAfterFinal) semantic.warningContainer else MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Principal & interest split", style = MaterialTheme.typography.labelLarge)
-                        if (!useLenderOverride) {
-                            Text(
-                                text = "Estimated: Principal ${Money.formatInr(estimate.principalPaise)} · Interest ${Money.formatInr(estimate.interestPaise)}",
-                                style = MaterialTheme.typography.bodySmall.tabularNums(),
-                            )
-                            Text(
-                                text = "Remaining principal: ${Money.formatInr(estimate.remainingPrincipalPaise)}",
-                                style = MaterialTheme.typography.bodySmall.tabularNums(),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (estimate.isInsufficientEmi || estimate.hasResidualAfterFinal) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.WarningAmber, contentDescription = null, tint = semantic.warning, modifier = Modifier.size(16.dp))
-                                Text(
-                                    text = if (estimate.isInsufficientEmi) {
-                                        "EMI does not cover estimated interest (${Money.formatInr(estimate.rawInterestPaise)}). Enter lender figures if needed."
-                                    } else {
-                                        "Estimated balance remains after final installment (${Money.formatInr(estimate.remainingPrincipalPaise)})."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = semantic.warning,
-                                    modifier = Modifier.padding(start = 6.dp),
-                                )
-                            }
-                        }
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("Use lender figures", style = MaterialTheme.typography.bodySmall)
-                            Switch(
-                                checked = useLenderOverride,
-                                onCheckedChange = { checked ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text("Split preview", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                                if (!useLenderOverride) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = semantic.warningContainer,
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Icon(Icons.Default.Calculate, contentDescription = null, tint = semantic.warning, modifier = Modifier.size(12.dp))
+                                            Text("Estimated", style = MaterialTheme.typography.labelSmall, color = semantic.warning)
+                                        }
+                                    }
+                                }
+                            }
+                            TextButton(
+                                onClick = {
+                                    val checked = !useLenderOverride
                                     useLenderOverride = checked
                                     if (checked && lenderPrincipalText.isBlank()) {
                                         lenderPrincipalText = Money.formatEditableRupees(estimate.principalPaise)
                                         lenderInterestText = Money.formatEditableRupees(estimate.interestPaise)
                                     }
                                 },
-                            )
+                            ) {
+                                Text(if (useLenderOverride) "Use estimate" else "Edit lender figures")
+                            }
                         }
-                        if (useLenderOverride) {
+
+                        if (!useLenderOverride) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Principal", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        text = Money.formatInr(estimate.principalPaise),
+                                        style = MaterialTheme.typography.titleSmall.tabularNums().copy(fontWeight = FontWeight.SemiBold),
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Interest", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        text = Money.formatInr(estimate.interestPaise),
+                                        style = MaterialTheme.typography.titleSmall.tabularNums().copy(fontWeight = FontWeight.SemiBold),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Remaining principal: ${Money.formatInr(estimate.remainingPrincipalPaise)}",
+                                style = MaterialTheme.typography.bodySmall.tabularNums(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedTextField(
                                     value = lenderPrincipalText,
@@ -320,7 +388,44 @@ fun PaymentActionSheet(
                                 )
                             }
                         }
+
+                        if (estimate.isInsufficientEmi || estimate.hasResidualAfterFinal) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.WarningAmber, contentDescription = null, tint = semantic.warning, modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = if (estimate.isInsufficientEmi) {
+                                        "EMI does not cover estimated interest (${Money.formatInr(estimate.rawInterestPaise)}). Enter lender figures if needed."
+                                    } else {
+                                        "Estimated balance remains after final installment (${Money.formatInr(estimate.remainingPrincipalPaise)})."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = semantic.warning,
+                                    modifier = Modifier.padding(start = 6.dp),
+                                )
+                            }
+                        }
                     }
+                }
+            }
+
+            // Accounting note matching Stitch 05-02
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    Text(
+                        text = "Spending counts on actual payment date; clears original due month.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
 
@@ -360,9 +465,9 @@ fun PaymentActionSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(999.dp),
             ) {
-                Text(if (isSaving) "Saving..." else if (isEditMode) "Save payment" else "Post payment")
+                Text(if (isSaving) "Saving..." else if (isEditMode) "Save payment" else "Confirm payment")
             }
 
             if (isEditMode && onDeleteLinked != null) {
