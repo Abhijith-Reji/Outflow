@@ -33,6 +33,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,17 +60,27 @@ import io.github.abhijithreji.outflow.core.designsystem.OutflowEmptyState
 import io.github.abhijithreji.outflow.core.designsystem.OutflowWordmark
 import io.github.abhijithreji.outflow.core.time.MonthKey
 import io.github.abhijithreji.outflow.domain.model.CommitmentTemplate
+import io.github.abhijithreji.outflow.domain.model.CommitmentType
 import io.github.abhijithreji.outflow.domain.model.ExpenseEntry
 import io.github.abhijithreji.outflow.domain.model.PaymentMethod
+import io.github.abhijithreji.outflow.domain.model.PaymentStatus
 import io.github.abhijithreji.outflow.domain.model.ScheduledPayment
 import io.github.abhijithreji.outflow.domain.repository.CommitmentWriteResult
 import io.github.abhijithreji.outflow.domain.repository.ExpenseWriteResult
 import io.github.abhijithreji.outflow.domain.repository.LinkedPaymentWriteResult
+import io.github.abhijithreji.outflow.domain.schedule.GoldLoanEngine
 import io.github.abhijithreji.outflow.feature.backup.BackupRestoreScreen
 import io.github.abhijithreji.outflow.feature.backup.BackupScreenMode
+import io.github.abhijithreji.outflow.feature.commitments.CardDetailScreen
+import io.github.abhijithreji.outflow.feature.commitments.CardSettleSheet
+import io.github.abhijithreji.outflow.feature.commitments.CardStatementEditDialog
 import io.github.abhijithreji.outflow.feature.commitments.CommitmentDetailScreen
 import io.github.abhijithreji.outflow.feature.commitments.CommitmentFormSheet
 import io.github.abhijithreji.outflow.feature.commitments.CommitmentsScreen
+import io.github.abhijithreji.outflow.feature.commitments.GoldLoanDetailScreen
+import io.github.abhijithreji.outflow.feature.commitments.GoldPartPaymentSheet
+import io.github.abhijithreji.outflow.feature.commitments.GoldRenewMaturitySheet
+import io.github.abhijithreji.outflow.feature.commitments.OpeningCardBalanceSheet
 import io.github.abhijithreji.outflow.feature.commitments.PaymentActionSheet
 import io.github.abhijithreji.outflow.feature.home.HomeScreen
 import io.github.abhijithreji.outflow.feature.ledger.LedgerScreen
@@ -103,10 +114,19 @@ private fun isDetailRoute(route: String?): Boolean =
         route == ROUTE_BACKUP ||
         route == ROUTE_COMMITMENT_DETAIL
 
+private data class GoldPartSheetState(
+    val template: CommitmentTemplate,
+    val prefilledParentDueId: Long? = null,
+    val editingPart: ScheduledPayment? = null,
+    val initialMethod: PaymentMethod = PaymentMethod.UPI,
+)
+
 @Composable
 fun OutflowNavHost(
     uiState: AppRootUiState,
     viewModel: AppRootViewModel,
+    initialTemplateId: Long? = null,
+    onConsumedTemplateId: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -115,6 +135,15 @@ fun OutflowNavHost(
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(initialTemplateId) {
+        if (initialTemplateId != null && initialTemplateId > 0L) {
+            navController.navigate("commitments/$initialTemplateId") {
+                launchSingleTop = true
+            }
+            onConsumedTemplateId()
+        }
+    }
 
     var showQuickAdd by remember { mutableStateOf(false) }
     var editingEntry by remember { mutableStateOf<ExpenseEntry?>(null) }
@@ -131,6 +160,245 @@ fun OutflowNavHost(
     var isSavingPayment by remember { mutableStateOf(false) }
     var paymentError by remember { mutableStateOf<String?>(null) }
 
+    var editingCardStatement by remember { mutableStateOf<ScheduledPayment?>(null) }
+    var settlingCardStatement by remember { mutableStateOf<Pair<CommitmentTemplate, ScheduledPayment>?>(null) }
+    var openingBalanceCard by remember { mutableStateOf<Pair<CommitmentTemplate, ExpenseEntry?>?>(null) }
+    var openingBalanceRefreshTick by remember { mutableStateOf(0) }
+    var isSavingCard by remember { mutableStateOf(false) }
+    var cardError by remember { mutableStateOf<String?>(null) }
+
+    var goldPartSheet by remember { mutableStateOf<GoldPartSheetState?>(null) }
+    var goldRenewTemplate by remember { mutableStateOf<CommitmentTemplate?>(null) }
+    var isSavingGold by remember { mutableStateOf(false) }
+    var goldError by remember { mutableStateOf<String?>(null) }
+
+    editingCardStatement?.let { stmt ->
+        CardStatementEditDialog(
+            statement = stmt,
+            onDismiss = { editingCardStatement = null },
+            onSave = { amountPaise, dueDate ->
+                editingCardStatement = null
+                scope.launch {
+                    when (val res = viewModel.updateCardStatement(stmt.id, amountPaise, dueDate)) {
+                        is CommitmentWriteResult.Success ->
+                            snackbarHostState.showSnackbar("Statement updated", duration = SnackbarDuration.Short)
+                        is CommitmentWriteResult.Error ->
+                            snackbarHostState.showSnackbar(res.message, duration = SnackbarDuration.Short)
+                    }
+                }
+            },
+        )
+    }
+
+    settlingCardStatement?.let { (card, stmt) ->
+        CardSettleSheet(
+            card = card,
+            statement = stmt,
+            today = viewModel.today(),
+            isSaving = isSavingCard,
+            errorMessage = cardError,
+            onDismiss = {
+                if (!isSavingCard) {
+                    settlingCardStatement = null
+                    cardError = null
+                }
+            },
+            onConfirm = { paidDate, method ->
+                if (isSavingCard) return@CardSettleSheet
+                isSavingCard = true
+                cardError = null
+                scope.launch {
+                    val res = viewModel.settleCardStatement(stmt.id, paidDate, method)
+                    isSavingCard = false
+                    when (res) {
+                        is LinkedPaymentWriteResult.Success -> {
+                            settlingCardStatement = null
+                            val msg = if ((stmt.amountPaise ?: 0L) == 0L) {
+                                "Zero balance statement settled"
+                            } else {
+                                "Statement settlement recorded"
+                            }
+                            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+                        }
+                        is LinkedPaymentWriteResult.Error -> cardError = res.message
+                        is LinkedPaymentWriteResult.Deleted -> Unit
+                    }
+                }
+            },
+        )
+    }
+
+    openingBalanceCard?.let { (card, existing) ->
+        OpeningCardBalanceSheet(
+            card = card,
+            categories = uiState.categories,
+            showMalayalamLabels = uiState.settings.showMalayalamLabels,
+            existing = existing,
+            defaultDate = viewModel.today(),
+            isSaving = isSavingCard,
+            errorMessage = cardError,
+            onDismiss = {
+                if (!isSavingCard) {
+                    openingBalanceCard = null
+                    cardError = null
+                }
+            },
+            onSave = { amountPaise, categoryId, date ->
+                if (isSavingCard) return@OpeningCardBalanceSheet
+                isSavingCard = true
+                cardError = null
+                scope.launch {
+                    val res = viewModel.upsertOpeningCardBalance(card.id, amountPaise, categoryId, date)
+                    isSavingCard = false
+                    when (res) {
+                        is CommitmentWriteResult.Success -> {
+                            openingBalanceCard = null
+                            openingBalanceRefreshTick++
+                            snackbarHostState.showSnackbar("Opening balance saved", duration = SnackbarDuration.Short)
+                        }
+                        is CommitmentWriteResult.Error -> cardError = res.message
+                    }
+                }
+            },
+        )
+    }
+
+    goldPartSheet?.let { sheetState ->
+        val tmpl = sheetState.template
+        val tPayments = uiState.allPayments.filter { it.templateId == tmpl.id }
+        val basePayments = if (sheetState.editingPart != null) {
+            tPayments.filterNot { it.id == sheetState.editingPart.id }
+        } else tPayments
+        val openDues = GoldLoanEngine.summarizeInterestDues(basePayments).filter {
+            it.effectiveStatus == PaymentStatus.PENDING ||
+                it.scheduledDue.id == sheetState.editingPart?.parentInterestPaymentId
+        }
+        val outstanding = GoldLoanEngine.outstandingPrincipalPaise(
+            tmpl,
+            tPayments,
+            excludePaymentId = sheetState.editingPart?.id,
+        )
+        GoldPartPaymentSheet(
+            template = tmpl,
+            outstandingPrincipalPaise = outstanding,
+            openDues = openDues,
+            prefilledParentDueId = sheetState.prefilledParentDueId,
+            editingPart = sheetState.editingPart,
+            initialMethod = sheetState.initialMethod,
+            today = viewModel.today(),
+            isSaving = isSavingGold,
+            errorMessage = goldError,
+            onDismiss = {
+                if (!isSavingGold) {
+                    goldPartSheet = null
+                    goldError = null
+                }
+            },
+            onSubmit = { totalPaise, interestPaise, principalPaise, parentDueId, paidDate, method ->
+                if (isSavingGold) return@GoldPartPaymentSheet
+                isSavingGold = true
+                goldError = null
+                scope.launch {
+                    val res = if (sheetState.editingPart != null) {
+                        viewModel.updateGoldPartPayment(
+                            partPaymentId = sheetState.editingPart.id,
+                            totalAmountPaise = totalPaise,
+                            interestPaise = interestPaise,
+                            principalPaise = principalPaise,
+                            parentInterestPaymentId = parentDueId,
+                            paidDate = paidDate,
+                            method = method,
+                        )
+                    } else {
+                        viewModel.recordGoldPartPayment(
+                            templateId = tmpl.id,
+                            totalAmountPaise = totalPaise,
+                            interestPaise = interestPaise,
+                            principalPaise = principalPaise,
+                            parentInterestPaymentId = parentDueId,
+                            paidDate = paidDate,
+                            method = method,
+                        )
+                    }
+                    isSavingGold = false
+                    when (res) {
+                        is LinkedPaymentWriteResult.Success -> {
+                            goldPartSheet = null
+                            snackbarHostState.showSnackbar(
+                                if (sheetState.editingPart != null) "Gold payment updated" else "Gold payment posted",
+                                duration = SnackbarDuration.Short,
+                            )
+                        }
+                        is LinkedPaymentWriteResult.Error -> goldError = res.message
+                        is LinkedPaymentWriteResult.Deleted -> Unit
+                    }
+                }
+            },
+            onDeletePart = if (sheetState.editingPart != null) {
+                {
+                    if (!isSavingGold) {
+                        isSavingGold = true
+                        goldError = null
+                        scope.launch {
+                            val res = viewModel.deleteGoldPartPayment(sheetState.editingPart.id)
+                            isSavingGold = false
+                            when (res) {
+                                is LinkedPaymentWriteResult.Deleted -> {
+                                    goldPartSheet = null
+                                    val action = snackbarHostState.showSnackbar(
+                                        message = "Gold payment deleted · balance recomputed",
+                                        actionLabel = "Undo",
+                                        duration = SnackbarDuration.Long,
+                                    )
+                                    if (action == SnackbarResult.ActionPerformed) {
+                                        val undoRes = viewModel.undoDeleteLinkedPayment(res.undoToken)
+                                        if (undoRes is LinkedPaymentWriteResult.Error) {
+                                            snackbarHostState.showSnackbar(undoRes.message, duration = SnackbarDuration.Short)
+                                        }
+                                    }
+                                }
+                                is LinkedPaymentWriteResult.Error -> goldError = res.message
+                                is LinkedPaymentWriteResult.Success -> Unit
+                            }
+                        }
+                    }
+                }
+            } else null,
+        )
+    }
+
+    goldRenewTemplate?.let { tmpl ->
+        val tPayments = uiState.allPayments.filter { it.templateId == tmpl.id }
+        GoldRenewMaturitySheet(
+            template = tmpl,
+            payments = tPayments,
+            isSaving = isSavingGold,
+            errorMessage = goldError,
+            onDismiss = {
+                if (!isSavingGold) {
+                    goldRenewTemplate = null
+                    goldError = null
+                }
+            },
+            onConfirm = { newMaturity, renewedFirstDue ->
+                if (isSavingGold) return@GoldRenewMaturitySheet
+                isSavingGold = true
+                goldError = null
+                scope.launch {
+                    val res = viewModel.renewGoldMaturity(tmpl.id, newMaturity, renewedFirstDue)
+                    isSavingGold = false
+                    when (res) {
+                        is CommitmentWriteResult.Success -> {
+                            goldRenewTemplate = null
+                            snackbarHostState.showSnackbar("Maturity renewed", duration = SnackbarDuration.Short)
+                        }
+                        is CommitmentWriteResult.Error -> goldError = res.message
+                    }
+                }
+            },
+        )
+    }
+
     if (showCommitmentForm) {
         val tPayments = editingTemplate?.let { tmpl -> uiState.allPayments.filter { it.templateId == tmpl.id } }.orEmpty()
         CommitmentFormSheet(
@@ -146,13 +414,28 @@ fun OutflowNavHost(
                 editingTemplate = null
                 commitmentFormError = null
             },
-            onCreate = { type, title, categoryId, institution, firstDue, cadence, intervalDays, dueDay, amountPaise, principal, rateBps, tenure, priorPaid, openingOverride, maturity ->
+            onCreate = { type, title, categoryId, institution, firstDue, firstStmtMonth, cadence, intervalDays, dueDay, stmtDay, amountPaise, principal, rateBps, tenure, priorPaid, openingOverride, maturity ->
                 isSavingCommitment = true
                 commitmentFormError = null
                 scope.launch {
                     val res = viewModel.createCommitment(
-                        type, title, categoryId, institution, firstDue, cadence, intervalDays, dueDay,
-                        amountPaise, principal, rateBps, tenure, priorPaid, openingOverride, maturity,
+                        type = type,
+                        title = title,
+                        categoryId = categoryId,
+                        institution = institution,
+                        firstTrackedDate = firstDue,
+                        firstStatementMonth = firstStmtMonth,
+                        cadence = cadence,
+                        intervalDays = intervalDays,
+                        nominalDueDay = dueDay,
+                        nominalStatementDay = stmtDay,
+                        amountPaise = amountPaise,
+                        originalPrincipalPaise = principal,
+                        annualRateBps = rateBps,
+                        tenureMonths = tenure,
+                        priorPaidCount = priorPaid,
+                        openingPrincipalOverridePaise = openingOverride,
+                        maturityDate = maturity,
                     )
                     isSavingCommitment = false
                     when (res) {
@@ -495,6 +778,15 @@ fun OutflowNavHost(
                         if (linkedPayment != null) {
                             val tmpl = uiState.templates.firstOrNull { it.id == linkedPayment.templateId }
                             if (tmpl != null) {
+                                if (tmpl.type == CommitmentType.GOLD_LOAN && GoldLoanEngine.isPartPayment(linkedPayment)) {
+                                    goldError = null
+                                    goldPartSheet = GoldPartSheetState(
+                                        template = tmpl,
+                                        editingPart = linkedPayment,
+                                        initialMethod = entry.paymentMethod,
+                                    )
+                                    return@LedgerScreen
+                                }
                                 paymentInitialMethod = entry.paymentMethod
                                 paymentError = null
                                 activePaymentSheet = Triple(tmpl, linkedPayment, true)
@@ -524,9 +816,28 @@ fun OutflowNavHost(
                         navController.navigate("commitments/$templateId")
                     },
                     onMarkAsPaid = { tmpl, payment ->
-                        paymentInitialMethod = PaymentMethod.BANK_TRANSFER
-                        paymentError = null
-                        activePaymentSheet = Triple(tmpl, payment, false)
+                        when (tmpl.type) {
+                            CommitmentType.GOLD_LOAN -> {
+                                goldError = null
+                                goldPartSheet = GoldPartSheetState(
+                                    template = tmpl,
+                                    prefilledParentDueId = payment.id,
+                                )
+                            }
+                            CommitmentType.CREDIT_CARD -> {
+                                if (payment.amountPaise == null) {
+                                    editingCardStatement = payment
+                                } else {
+                                    cardError = null
+                                    settlingCardStatement = tmpl to payment
+                                }
+                            }
+                            else -> {
+                                paymentInitialMethod = PaymentMethod.BANK_TRANSFER
+                                paymentError = null
+                                activePaymentSheet = Triple(tmpl, payment, false)
+                            }
+                        }
                     },
                 )
             }
@@ -545,45 +856,118 @@ fun OutflowNavHost(
                     )
                 } else {
                     val tPayments = uiState.allPayments.filter { it.templateId == templateId }
-                    CommitmentDetailScreen(
-                        template = tmpl,
-                        payments = tPayments,
-                        category = uiState.categories.firstOrNull { it.id == tmpl.categoryId },
-                        showMalayalamLabels = uiState.settings.showMalayalamLabels,
-                        today = viewModel.today(),
-                        onBack = { navController.popBackStack() },
-                        onEdit = {
-                            editingTemplate = tmpl
-                            commitmentFormError = null
-                            showCommitmentForm = true
-                        },
-                        onArchiveToggle = { archive -> viewModel.setCommitmentArchived(tmpl.id, archive) },
-                        onDeleteTemplate = {
-                            scope.launch {
-                                when (val res = viewModel.deleteUnusedTemplate(tmpl.id)) {
-                                    is CommitmentWriteResult.Success -> navController.popBackStack()
-                                    is CommitmentWriteResult.Error ->
-                                        snackbarHostState.showSnackbar(res.message, duration = SnackbarDuration.Short)
-                                }
+                    val cat = uiState.categories.firstOrNull { it.id == tmpl.categoryId }
+                    when (tmpl.type) {
+                        CommitmentType.CREDIT_CARD -> {
+                            var openingBalance by remember(tmpl.id) { mutableStateOf<ExpenseEntry?>(null) }
+                            LaunchedEffect(tmpl.id, openingBalanceRefreshTick) {
+                                openingBalance = viewModel.getOpeningCardBalance(tmpl.id)
                             }
-                        },
-                        onMarkAsPaid = { payment ->
-                            paymentInitialMethod = PaymentMethod.BANK_TRANSFER
-                            paymentError = null
-                            activePaymentSheet = Triple(tmpl, payment, false)
-                        },
-                        onEditLinkedPayment = { payment ->
-                            scope.launch {
-                                val linkedExp = payment.expenseId?.let { viewModel.getExpenseById(it) }
-                                paymentInitialMethod = linkedExp?.paymentMethod ?: PaymentMethod.BANK_TRANSFER
-                                paymentError = null
-                                activePaymentSheet = Triple(tmpl, payment, true)
-                            }
-                        },
-                        onAdjustPendingAmount = { payment, newPaise ->
-                            viewModel.adjustPendingAmount(payment.id, newPaise)
-                        },
-                    )
+                            CardDetailScreen(
+                                card = tmpl,
+                                statements = tPayments,
+                                category = cat,
+                                openingBalance = openingBalance,
+                                today = viewModel.today(),
+                                onBack = { navController.popBackStack() },
+                                onEditStatement = { stmt -> editingCardStatement = stmt },
+                                onSettleStatement = { stmt ->
+                                    cardError = null
+                                    settlingCardStatement = tmpl to stmt
+                                },
+                                onOpenOpeningBalance = {
+                                    cardError = null
+                                    openingBalanceCard = tmpl to openingBalance
+                                },
+                            )
+                        }
+                        CommitmentType.GOLD_LOAN -> {
+                            GoldLoanDetailScreen(
+                                template = tmpl,
+                                payments = tPayments,
+                                category = cat,
+                                today = viewModel.today(),
+                                onBack = { navController.popBackStack() },
+                                onRecordPartPayment = {
+                                    goldError = null
+                                    goldPartSheet = GoldPartSheetState(template = tmpl)
+                                },
+                                onMarkInterestPaid = { due ->
+                                    goldError = null
+                                    goldPartSheet = GoldPartSheetState(
+                                        template = tmpl,
+                                        prefilledParentDueId = due.id,
+                                    )
+                                },
+                                onEditPartPayment = { part ->
+                                    scope.launch {
+                                        val linkedExp = part.expenseId?.let { viewModel.getExpenseById(it) }
+                                        goldError = null
+                                        goldPartSheet = GoldPartSheetState(
+                                            template = tmpl,
+                                            editingPart = part,
+                                            initialMethod = linkedExp?.paymentMethod ?: PaymentMethod.UPI,
+                                        )
+                                    }
+                                },
+                                onCorrectScheduledInterest = { due, newPaise ->
+                                    scope.launch {
+                                        when (val res = viewModel.correctGoldScheduledInterest(due.id, newPaise)) {
+                                            is CommitmentWriteResult.Success ->
+                                                snackbarHostState.showSnackbar("Interest updated", duration = SnackbarDuration.Short)
+                                            is CommitmentWriteResult.Error ->
+                                                snackbarHostState.showSnackbar(res.message, duration = SnackbarDuration.Short)
+                                        }
+                                    }
+                                },
+                                onRenewMaturity = {
+                                    goldError = null
+                                    goldRenewTemplate = tmpl
+                                },
+                            )
+                        }
+                        else -> {
+                            CommitmentDetailScreen(
+                                template = tmpl,
+                                payments = tPayments,
+                                category = cat,
+                                showMalayalamLabels = uiState.settings.showMalayalamLabels,
+                                today = viewModel.today(),
+                                onBack = { navController.popBackStack() },
+                                onEdit = {
+                                    editingTemplate = tmpl
+                                    commitmentFormError = null
+                                    showCommitmentForm = true
+                                },
+                                onArchiveToggle = { archive -> viewModel.setCommitmentArchived(tmpl.id, archive) },
+                                onDeleteTemplate = {
+                                    scope.launch {
+                                        when (val res = viewModel.deleteUnusedTemplate(tmpl.id)) {
+                                            is CommitmentWriteResult.Success -> navController.popBackStack()
+                                            is CommitmentWriteResult.Error ->
+                                                snackbarHostState.showSnackbar(res.message, duration = SnackbarDuration.Short)
+                                        }
+                                    }
+                                },
+                                onMarkAsPaid = { payment ->
+                                    paymentInitialMethod = PaymentMethod.BANK_TRANSFER
+                                    paymentError = null
+                                    activePaymentSheet = Triple(tmpl, payment, false)
+                                },
+                                onEditLinkedPayment = { payment ->
+                                    scope.launch {
+                                        val linkedExp = payment.expenseId?.let { viewModel.getExpenseById(it) }
+                                        paymentInitialMethod = linkedExp?.paymentMethod ?: PaymentMethod.BANK_TRANSFER
+                                        paymentError = null
+                                        activePaymentSheet = Triple(tmpl, payment, true)
+                                    }
+                                },
+                                onAdjustPendingAmount = { payment, newPaise ->
+                                    viewModel.adjustPendingAmount(payment.id, newPaise)
+                                },
+                            )
+                        }
+                    }
                 }
             }
 
@@ -617,6 +1001,8 @@ fun OutflowNavHost(
                     onFontScaleChange = viewModel::setFontScale,
                     onMalayalamToggle = viewModel::setShowMalayalamLabels,
                     onScreenshotBlockingToggle = viewModel::setScreenshotBlockingEnabled,
+                    onRemindersToggle = viewModel::setRemindersEnabled,
+                    onReminderLeadDaysChange = viewModel::setReminderLeadDays,
                 )
             }
 

@@ -387,13 +387,37 @@ fun HomeScreen(
                             }
                         }
                         Spacer(modifier = Modifier.height(4.dp))
-                        if (earlierOverdueDues.isEmpty()) {
+                        if (earlierOverdueDues.isEmpty() && summary.cardDueKnownPaise == 0L && summary.cardUnknownCount == 0) {
                             Text(
-                                text = "No earlier overdue obligations. Card cash dues arrive in Phase 3B.",
+                                text = "No earlier overdue or unpaid card statements.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         } else {
+                            if (summary.cardDueKnownPaise > 0L || summary.cardUnknownCount > 0) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = buildString {
+                                            append("Card statements due")
+                                            if (summary.cardUnknownCount > 0) {
+                                                append(" (${summary.cardUnknownCount} unknown)")
+                                            }
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = Money.formatInr(summary.cardDueKnownPaise),
+                                        style = MaterialTheme.typography.bodySmall.tabularNums().copy(fontWeight = FontWeight.SemiBold),
+                                    )
+                                }
+                            }
                             earlierOverdueDues.forEach { due ->
                                 Row(
                                     modifier = Modifier

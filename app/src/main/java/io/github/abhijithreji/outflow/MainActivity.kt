@@ -1,5 +1,6 @@
 package io.github.abhijithreji.outflow
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.view.WindowManager
@@ -24,6 +25,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import io.github.abhijithreji.outflow.core.designsystem.LocalScreenshotBlockingEnabled
 import io.github.abhijithreji.outflow.core.designsystem.OutflowTheme
 import io.github.abhijithreji.outflow.core.designsystem.resolveIsDark
+import io.github.abhijithreji.outflow.data.reminder.DueReminderWorker
 import io.github.abhijithreji.outflow.feature.backup.BackupRestoreScreen
 import io.github.abhijithreji.outflow.feature.backup.BackupScreenMode
 import io.github.abhijithreji.outflow.feature.onboarding.OnboardingScreen
@@ -36,9 +38,27 @@ import io.github.abhijithreji.outflow.navigation.StartupLoadingScreen
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     private val rootViewModel: AppRootViewModel by viewModels()
+    private val pendingTemplateId = mutableStateOf<Long?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractReminderTemplateId(intent)
+    }
+
+    private fun extractReminderTemplateId(intent: Intent?) {
+        if (intent != null && intent.hasExtra(DueReminderWorker.EXTRA_TEMPLATE_ID)) {
+            val id = intent.getLongExtra(DueReminderWorker.EXTRA_TEMPLATE_ID, -1L)
+            if (id > 0L) {
+                pendingTemplateId.value = id
+            }
+            intent.removeExtra(DueReminderWorker.EXTRA_TEMPLATE_ID)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        extractReminderTemplateId(intent)
         // Enable screenshot blocking before any frame renders per PRD §7.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge(
@@ -49,6 +69,7 @@ class MainActivity : ComponentActivity() {
             val uiState by rootViewModel.uiState.collectAsStateWithLifecycle()
             val blockingEnabled = uiState.settings.screenshotBlockingEnabled
             val isDark = resolveIsDark(uiState.settings.themeMode)
+            val deepLinkTemplateId by pendingTemplateId
 
             DisposableEffect(isDark) {
                 enableEdgeToEdge(
@@ -121,7 +142,12 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                 } else {
-                                    OutflowNavHost(uiState = uiState, viewModel = rootViewModel)
+                                    OutflowNavHost(
+                                        uiState = uiState,
+                                        viewModel = rootViewModel,
+                                        initialTemplateId = deepLinkTemplateId,
+                                        onConsumedTemplateId = { pendingTemplateId.value = null },
+                                    )
                                 }
                             }
                         }

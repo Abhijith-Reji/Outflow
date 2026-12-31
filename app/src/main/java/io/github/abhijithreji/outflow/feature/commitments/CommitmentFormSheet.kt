@@ -49,6 +49,7 @@ import io.github.abhijithreji.outflow.core.designsystem.currentSecureFlagPolicy
 import io.github.abhijithreji.outflow.core.designsystem.tabularNums
 import io.github.abhijithreji.outflow.core.money.Money
 import io.github.abhijithreji.outflow.core.money.MoneyParseResult
+import io.github.abhijithreji.outflow.core.time.MonthKey
 import io.github.abhijithreji.outflow.domain.model.Category
 import io.github.abhijithreji.outflow.domain.model.CategoryType
 import io.github.abhijithreji.outflow.domain.model.CommitmentTemplate
@@ -82,9 +83,11 @@ fun CommitmentFormSheet(
         categoryId: Long,
         institution: String?,
         firstTrackedDate: LocalDate,
+        firstStatementMonth: MonthKey?,
         cadence: RecurrenceCadence,
         intervalDays: Int?,
         nominalDueDay: Int?,
+        nominalStatementDay: Int?,
         amountPaise: Long,
         originalPrincipalPaise: Long?,
         annualRateBps: Int?,
@@ -104,7 +107,7 @@ fun CommitmentFormSheet(
     ) -> Unit,
 ) {
     val isEditing = editingTemplate != null
-    val supportedTypes = listOf(CommitmentType.LOAN_EMI, CommitmentType.RD, CommitmentType.CUSTOM)
+    val supportedTypes = CommitmentType.entries
     var type by remember { mutableStateOf(editingTemplate?.type ?: CommitmentType.LOAN_EMI) }
     var title by remember { mutableStateOf(editingTemplate?.title ?: "") }
     var institution by remember { mutableStateOf(editingTemplate?.institution ?: "") }
@@ -115,6 +118,14 @@ fun CommitmentFormSheet(
     var dueDayText by remember {
         mutableStateOf((editingTemplate?.nominalDueDay ?: defaultDate.dayOfMonth).toString())
     }
+    var statementDayText by remember {
+        mutableStateOf((editingTemplate?.nominalStatementDay ?: defaultDate.dayOfMonth).toString())
+    }
+    var firstStatementMonthText by remember {
+        mutableStateOf(editingTemplate?.firstStatementMonth?.value ?: MonthKey.fromDate(defaultDate).value)
+    }
+    var maturityDate by remember { mutableStateOf(editingTemplate?.maturityDate) }
+    var pickingMaturity by remember { mutableStateOf(false) }
     var principalText by remember {
         mutableStateOf(editingTemplate?.originalPrincipalPaise?.let(Money::formatEditableRupees) ?: "")
     }
@@ -132,10 +143,10 @@ fun CommitmentFormSheet(
     val eligibleCategories = remember(categories, type) {
         categories.filter { cat ->
             !cat.isArchived && when (type) {
-                CommitmentType.LOAN_EMI -> cat.type == CategoryType.COMMITMENT
+                CommitmentType.LOAN_EMI, CommitmentType.GOLD_LOAN, CommitmentType.CREDIT_CARD ->
+                    cat.type == CategoryType.COMMITMENT
                 CommitmentType.RD -> cat.type == CategoryType.SAVINGS
                 CommitmentType.CUSTOM -> cat.type == CategoryType.COMMITMENT || cat.type == CategoryType.SAVINGS
-                else -> false
             }
         }
     }
@@ -143,7 +154,7 @@ fun CommitmentFormSheet(
         mutableStateOf(editingTemplate?.categoryId ?: eligibleCategories.firstOrNull()?.id)
     }
 
-    val effectiveCadence = if (type == CommitmentType.CUSTOM) cadence else RecurrenceCadence.MONTHLY
+    val effectiveCadence = if (type == CommitmentType.CUSTOM || type == CommitmentType.GOLD_LOAN) cadence else RecurrenceCadence.MONTHLY
     val blockingEnabled = LocalScreenshotBlockingEnabled.current
     if (showDatePicker) {
         val state = rememberDatePickerState(
@@ -165,6 +176,26 @@ fun CommitmentFormSheet(
                 ) { Text("OK") }
             },
             dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("Cancel") } },
+        ) { DatePicker(state = state) }
+    }
+
+    if (pickingMaturity) {
+        val initDate = maturityDate ?: firstDueDate.plusYears(1)
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = initDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        )
+        DatePickerDialog(
+            onDismissRequest = { pickingMaturity = false },
+            properties = DialogProperties(securePolicy = currentSecureFlagPolicy(blockingEnabled)),
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let {
+                        maturityDate = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
+                    }
+                    pickingMaturity = false
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { pickingMaturity = false }) { Text("Cancel") } },
         ) { DatePicker(state = state) }
     }
 
@@ -247,24 +278,43 @@ fun CommitmentFormSheet(
                 }
             }
 
-            OutlinedTextField(
-                value = amountText,
-                onValueChange = { amountText = it; localError = null },
-                label = {
-                    Text(
-                        when (type) {
-                            CommitmentType.LOAN_EMI -> "Monthly EMI (₹)"
-                            CommitmentType.RD -> "Monthly contribution (₹)"
-                            else -> "Amount (₹)"
-                        },
-                    )
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (type != CommitmentType.CREDIT_CARD) {
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it; localError = null },
+                    label = {
+                        Text(
+                            when (type) {
+                                CommitmentType.LOAN_EMI -> "Monthly EMI (₹)"
+                                CommitmentType.GOLD_LOAN -> "Lender periodic interest (₹)"
+                                CommitmentType.RD -> "Monthly contribution (₹)"
+                                else -> "Amount (₹)"
+                            },
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else if (!isEditing) {
+                OutlinedTextField(
+                    value = firstStatementMonthText,
+                    onValueChange = { firstStatementMonthText = it; localError = null },
+                    label = { Text("First statement month (YYYY-MM)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = statementDayText,
+                    onValueChange = { statementDayText = it; localError = null },
+                    label = { Text("Statement day (1–31)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
 
-            if (type == CommitmentType.CUSTOM) {
+            if (type == CommitmentType.CUSTOM || type == CommitmentType.GOLD_LOAN) {
                 Text("Cadence", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RecurrenceCadence.entries.forEach { c ->
@@ -328,11 +378,11 @@ fun CommitmentFormSheet(
                 }
             }
 
-            if (!isEditing && type == CommitmentType.LOAN_EMI) {
+            if (!isEditing && (type == CommitmentType.LOAN_EMI || type == CommitmentType.GOLD_LOAN)) {
                 OutlinedTextField(
                     value = principalText,
                     onValueChange = { principalText = it },
-                    label = { Text("Original loan principal (₹)") },
+                    label = { Text(if (type == CommitmentType.GOLD_LOAN) "Original gold loan principal (₹)" else "Original loan principal (₹)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -346,14 +396,37 @@ fun CommitmentFormSheet(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
-                    value = openingOverrideText,
-                    onValueChange = { openingOverrideText = it },
-                    label = { Text("Lender opening balance ₹ (optional)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                if (type == CommitmentType.LOAN_EMI) {
+                    OutlinedTextField(
+                        value = openingOverrideText,
+                        onValueChange = { openingOverrideText = it },
+                        label = { Text("Lender opening balance ₹ (optional)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { pickingMaturity = true },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Maturity date (optional): ${maturityDate?.format(FORM_DATE_FORMAT) ?: "Not set"}",
+                                style = MaterialTheme.typography.bodyMedium.tabularNums(),
+                            )
+                            Text("Set", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
             }
 
             if (!isEditing && (type == CommitmentType.LOAN_EMI || type == CommitmentType.RD)) {
@@ -413,8 +486,10 @@ fun CommitmentFormSheet(
             Button(
                 enabled = !isSaving,
                 onClick = {
-                    val amountPaise = (Money.parseRupeesToPaise(amountText, allowZero = false) as? MoneyParseResult.Success)?.paise
-                        ?: run { localError = "Enter a positive rupee amount."; return@Button }
+                    val amountPaise = if (type == CommitmentType.CREDIT_CARD) 0L else {
+                        (Money.parseRupeesToPaise(amountText, allowZero = false) as? MoneyParseResult.Success)?.paise
+                            ?: run { localError = "Enter a positive rupee amount."; return@Button }
+                    }
                     if (title.isBlank()) {
                         localError = "Title cannot be blank."
                         return@Button
@@ -440,23 +515,33 @@ fun CommitmentFormSheet(
                         )
                     } else {
                         val catId = selectedCategoryId ?: run { localError = "Select a category."; return@Button }
-                        if (!ScheduleEngine.isValidInitialFirstDue(firstDueDate, effectiveCadence, dueDay)) {
+                        if (type != CommitmentType.CREDIT_CARD &&
+                            !ScheduleEngine.isValidInitialFirstDue(firstDueDate, effectiveCadence, dueDay)
+                        ) {
                             localError = "First due date must match nominal due day $dueDay (clamped for short months)."
                             return@Button
                         }
-                        val tenure = if (type == CommitmentType.CUSTOM) null else {
+                        val stmtMonth = if (type == CommitmentType.CREDIT_CARD) {
+                            runCatching { MonthKey.parse(firstStatementMonthText) }.getOrNull()
+                                ?: run { localError = "Statement month must be YYYY-MM."; return@Button }
+                        } else null
+                        val stmtDay = if (type == CommitmentType.CREDIT_CARD) {
+                            statementDayText.toIntOrNull()?.takeIf { it in 1..31 }
+                                ?: run { localError = "Statement day must be between 1 and 31."; return@Button }
+                        } else null
+                        val tenure = if (type == CommitmentType.LOAN_EMI || type == CommitmentType.RD) {
                             tenureText.toIntOrNull()?.takeIf { it > 0 }
                                 ?: run { localError = "Enter a positive tenure in months."; return@Button }
-                        }
-                        val priorPaid = if (type == CommitmentType.CUSTOM) 0 else {
+                        } else null
+                        val priorPaid = if (type == CommitmentType.LOAN_EMI || type == CommitmentType.RD) {
                             priorPaidText.toIntOrNull()?.takeIf { tenure != null && it in 0..tenure }
                                 ?: run { localError = "Already paid must be between 0 and $tenure."; return@Button }
-                        }
-                        val originalPrincipal = if (type == CommitmentType.LOAN_EMI) {
+                        } else 0
+                        val originalPrincipal = if (type == CommitmentType.LOAN_EMI || type == CommitmentType.GOLD_LOAN) {
                             (Money.parseRupeesToPaise(principalText, allowZero = false) as? MoneyParseResult.Success)?.paise
                                 ?: run { localError = "Enter a positive original principal."; return@Button }
                         } else null
-                        val rateBps = if (type == CommitmentType.LOAN_EMI) {
+                        val rateBps = if (type == CommitmentType.LOAN_EMI || type == CommitmentType.GOLD_LOAN) {
                             runCatching { BigDecimal(ratePercentText.trim()).movePointRight(2).intValueExact() }
                                 .getOrNull()?.takeIf { it >= 0 }
                                 ?: run { localError = "Enter a valid annual interest rate (e.g. 9.5)."; return@Button }
@@ -472,16 +557,18 @@ fun CommitmentFormSheet(
                             catId,
                             institution.trim().ifEmpty { null },
                             firstDueDate,
+                            stmtMonth,
                             effectiveCadence,
                             interval,
                             dueDay,
+                            stmtDay,
                             amountPaise,
                             originalPrincipal,
                             rateBps,
                             tenure,
                             priorPaid,
                             openingOverride,
-                            null,
+                            if (type == CommitmentType.GOLD_LOAN) maturityDate else null,
                         )
                     }
                 },

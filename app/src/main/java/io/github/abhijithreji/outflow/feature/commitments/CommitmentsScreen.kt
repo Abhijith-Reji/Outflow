@@ -57,10 +57,12 @@ import io.github.abhijithreji.outflow.core.money.Money
 import io.github.abhijithreji.outflow.domain.model.Category
 import io.github.abhijithreji.outflow.domain.model.CommitmentSummaryItem
 import io.github.abhijithreji.outflow.domain.model.CommitmentTemplate
+import io.github.abhijithreji.outflow.domain.model.CommitmentType
 import io.github.abhijithreji.outflow.domain.model.PaymentStatus
 import io.github.abhijithreji.outflow.domain.model.ScheduledPayment
 import io.github.abhijithreji.outflow.domain.model.TemplateStatus
 import io.github.abhijithreji.outflow.domain.schedule.EmiCalculator
+import io.github.abhijithreji.outflow.domain.schedule.GoldLoanEngine
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -85,15 +87,26 @@ fun CommitmentsScreen(
     val summaries = remember(templates, paymentsByTemplate, categoriesById, today) {
         templates.map { template ->
             val tPayments = paymentsByTemplate[template.id].orEmpty()
-            val pending = tPayments.filter { it.status == PaymentStatus.PENDING }.sortedBy { it.dueDate }
+            val pending = if (template.type == CommitmentType.GOLD_LOAN) {
+                GoldLoanEngine.summarizeInterestDues(tPayments)
+                    .filter { it.effectiveStatus == PaymentStatus.PENDING }
+                    .map { it.scheduledDue.copy(amountPaise = it.remainingInterestPaise) }
+                    .sortedBy { it.dueDate }
+            } else {
+                tPayments.filter { it.status == PaymentStatus.PENDING }.sortedBy { it.dueDate }
+            }
             val overdue = pending.filter { it.dueDate < today }
-            val paid = tPayments.filter { it.status == PaymentStatus.PAID }
+            val paid = if (template.type == CommitmentType.GOLD_LOAN) {
+                tPayments.filter { GoldLoanEngine.isPartPayment(it) && it.status == PaymentStatus.PAID }
+            } else {
+                tPayments.filter { it.status == PaymentStatus.PAID }
+            }
             val totalPaidCount = template.priorPaidCount + paid.size
             val remaining = template.tenureMonths?.let { (it - totalPaidCount).coerceAtLeast(0) }
-            val estPrincipal = if (template.type == io.github.abhijithreji.outflow.domain.model.CommitmentType.LOAN_EMI) {
-                EmiCalculator.currentOutstandingPrincipalPaise(template, tPayments)
-            } else {
-                null
+            val estPrincipal = when (template.type) {
+                CommitmentType.LOAN_EMI -> EmiCalculator.currentOutstandingPrincipalPaise(template, tPayments)
+                CommitmentType.GOLD_LOAN -> GoldLoanEngine.outstandingPrincipalPaise(template, tPayments)
+                else -> null
             }
             CommitmentSummaryItem(
                 template = template,
@@ -169,7 +182,7 @@ fun CommitmentsScreen(
                     OutflowEmptyState(
                         title = "No ${statusTab.label.lowercase()} commitments",
                         body = when (statusTab) {
-                            TemplateStatus.ACTIVE -> "Track loan EMIs, recurring deposits, and custom recurring bills here. Credit cards and gold loans arrive in Phase 3B."
+                            TemplateStatus.ACTIVE -> "Track loan EMIs, gold loans, recurring deposits, credit cards, and custom bills here."
                             TemplateStatus.COMPLETED -> "Finished EMIs and RDs move here automatically once all installments are paid."
                             TemplateStatus.ARCHIVED -> "Archived commitments keep their payment history while stopping future dues."
                         },
@@ -258,8 +271,13 @@ private fun CommitmentSummaryCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            val headerAmount = when (template.type) {
+                CommitmentType.CREDIT_CARD -> item.nextDue?.amountPaise?.let(Money::formatInr) ?: "Unknown"
+                CommitmentType.GOLD_LOAN -> item.estimatedOutstandingPrincipalPaise?.let(Money::formatInr) ?: Money.formatInr(template.amountPaise)
+                else -> Money.formatInr(template.amountPaise)
+            }
             Text(
-                text = Money.formatInr(template.amountPaise),
+                text = headerAmount,
                 style = MaterialTheme.typography.titleMedium.tabularNums().copy(fontWeight = FontWeight.Bold),
             )
         }
@@ -316,6 +334,15 @@ private fun CommitmentSummaryCard(
             }
         }
 
+        if (template.type == CommitmentType.GOLD_LOAN && item.estimatedOutstandingPrincipalPaise != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Outstanding principal: ${Money.formatInr(item.estimatedOutstandingPrincipalPaise)}",
+                style = MaterialTheme.typography.bodySmall.tabularNums(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
         item.nextDue?.let { due ->
             Spacer(Modifier.height(10.dp))
             Row(
@@ -337,11 +364,16 @@ private fun CommitmentSummaryCard(
                     )
                 }
                 if (onMarkPaid != null && template.status == TemplateStatus.ACTIVE) {
+                    val ctaLabel = when (template.type) {
+                        CommitmentType.CREDIT_CARD -> if (due.amountPaise == null) "Enter bill" else "Settle"
+                        CommitmentType.GOLD_LOAN -> "Pay interest"
+                        else -> "Mark as paid"
+                    }
                     Button(
                         onClick = onMarkPaid,
                         shape = RoundedCornerShape(10.dp),
                     ) {
-                        Text("Mark as paid")
+                        Text(ctaLabel)
                     }
                 }
             }

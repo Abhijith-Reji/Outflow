@@ -7,6 +7,7 @@ import io.github.abhijithreji.outflow.core.time.DateProvider
 import io.github.abhijithreji.outflow.core.time.MonthKey
 import io.github.abhijithreji.outflow.data.local.DatabaseOpenState
 import io.github.abhijithreji.outflow.data.local.OutflowDatabaseHolder
+import io.github.abhijithreji.outflow.data.reminder.ReminderScheduler
 import io.github.abhijithreji.outflow.domain.accounting.MonthlySummary
 import io.github.abhijithreji.outflow.domain.accounting.MonthlySummaryCalculator
 import io.github.abhijithreji.outflow.domain.model.Category
@@ -32,6 +33,7 @@ import io.github.abhijithreji.outflow.domain.repository.LinkedPaymentUndoToken
 import io.github.abhijithreji.outflow.domain.repository.LinkedPaymentWriteResult
 import io.github.abhijithreji.outflow.domain.repository.SalaryRepository
 import io.github.abhijithreji.outflow.domain.repository.SettingsRepository
+import io.github.abhijithreji.outflow.domain.schedule.GoldLoanEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -89,6 +91,7 @@ class AppRootViewModel @Inject constructor(
     private val categoryRepository: CategoryRepository,
     private val expenseRepository: ExpenseRepository,
     private val commitmentRepository: CommitmentRepository,
+    private val reminderScheduler: ReminderScheduler,
     private val dateProvider: DateProvider,
 ) : ViewModel() {
 
@@ -97,6 +100,7 @@ class AppRootViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(AppRootUiState(selectedMonth = initialMonth))
     val uiState: StateFlow<AppRootUiState> = _uiState.asStateFlow()
     private var observeJob: Job? = null
+    private var lastReminderSyncState: Boolean? = null
 
     init {
         startStartupAndObserve()
@@ -136,16 +140,42 @@ class AppRootViewModel @Inject constructor(
                         val templatesById = templates.associateBy { it.id }
                         val monthStart = month.startDate()
 
-                        val pendingNonCard = payments.mapNotNull { p ->
-                            val t = templatesById[p.templateId] ?: return@mapNotNull null
-                            if (p.status != PaymentStatus.PENDING || t.type == CommitmentType.CREDIT_CARD) null
-                            else HomeDueItem(t, p)
+                        val pendingNonCard = buildList {
+                            val paymentsByTemplate = payments.groupBy { it.templateId }
+                            for (t in templates) {
+                                if (t.type == CommitmentType.CREDIT_CARD) continue
+                                val tPayments = paymentsByTemplate[t.id].orEmpty()
+                                if (t.type == CommitmentType.GOLD_LOAN) {
+                                    // Subtract paid child interest & exclude part-payment rows.
+                                    for (summary in GoldLoanEngine.summarizeInterestDues(tPayments)) {
+                                        if (summary.effectiveStatus == PaymentStatus.PENDING) {
+                                            add(HomeDueItem(t, summary.scheduledDue.copy(amountPaise = summary.remainingInterestPaise)))
+                                        }
+                                    }
+                                } else {
+                                    for (p in tPayments) {
+                                        if (p.status == PaymentStatus.PENDING) {
+                                            add(HomeDueItem(t, p))
+                                        }
+                                    }
+                                }
+                            }
                         }.sortedBy { it.payment.dueDate }
 
                         val inMonthDues = pendingNonCard.filter { MonthKey.fromDate(it.payment.dueDate) == month }
                         val earlierDues = pendingNonCard.filter { it.payment.dueDate < monthStart }
                         val stillDuePaise = inMonthDues.sumOf { it.payment.amountPaise ?: 0L }
                         val earlierOverduePaise = earlierDues.sumOf { it.payment.amountPaise ?: 0L }
+
+                        val pendingCardInMonth = payments.filter { p ->
+                            val t = templatesById[p.templateId]
+                            t != null &&
+                                t.type == CommitmentType.CREDIT_CARD &&
+                                p.status == PaymentStatus.PENDING &&
+                                MonthKey.fromDate(p.dueDate) == month
+                        }
+                        val cardDueKnownPaise = pendingCardInMonth.sumOf { it.amountPaise ?: 0L }
+                        val cardUnknownCount = pendingCardInMonth.count { it.amountPaise == null }
 
                         val salaryPaise = MonthlySummaryCalculator.resolveSalaryPaise(month, salaries)
                         val summary = MonthlySummaryCalculator.calculate(
@@ -154,6 +184,8 @@ class AppRootViewModel @Inject constructor(
                             entries = entries,
                             categoriesById = categories.associateBy { it.id },
                             stillDuePaise = stillDuePaise,
+                            cardDueKnownPaise = cardDueKnownPaise,
+                            cardUnknownCount = cardUnknownCount,
                             earlierOverduePaise = earlierOverduePaise,
                         )
                         AppRootUiState(
@@ -174,6 +206,16 @@ class AppRootViewModel @Inject constructor(
                         )
                     }.flowOn(Dispatchers.Default).collect { combined ->
                         _uiState.value = combined
+                        val shouldRunReminders = combined.settings.onboardingCompleted && combined.settings.remindersEnabled
+                        if (lastReminderSyncState != shouldRunReminders) {
+                            lastReminderSyncState = shouldRunReminders
+                            if (shouldRunReminders) {
+                                reminderScheduler.scheduleDailyChecks()
+                                reminderScheduler.refreshNow()
+                            } else {
+                                reminderScheduler.cancelAll()
+                            }
+                        }
                     }
                 }
             }
@@ -332,15 +374,39 @@ class AppRootViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.update { it.copy(screenshotBlockingEnabled = enabled) } }
     }
 
+    fun setRemindersEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.update { it.copy(remindersEnabled = enabled) }
+            lastReminderSyncState = enabled
+            if (enabled) {
+                reminderScheduler.scheduleDailyChecks()
+                reminderScheduler.refreshNow()
+            } else {
+                reminderScheduler.cancelAll()
+            }
+        }
+    }
+
+    fun setReminderLeadDays(days: Int) {
+        viewModelScope.launch {
+            settingsRepository.update { it.copy(reminderLeadDays = days) }
+            if (_uiState.value.settings.remindersEnabled) {
+                reminderScheduler.refreshNow()
+            }
+        }
+    }
+
     suspend fun createCommitment(
         type: CommitmentType,
         title: String,
         categoryId: Long,
         institution: String?,
         firstTrackedDate: LocalDate,
+        firstStatementMonth: MonthKey? = null,
         cadence: RecurrenceCadence,
         intervalDays: Int?,
         nominalDueDay: Int?,
+        nominalStatementDay: Int? = null,
         amountPaise: Long,
         originalPrincipalPaise: Long?,
         annualRateBps: Int?,
@@ -355,9 +421,11 @@ class AppRootViewModel @Inject constructor(
             categoryId = categoryId,
             institution = institution,
             firstTrackedDate = firstTrackedDate,
+            firstStatementMonth = firstStatementMonth,
             cadence = cadence,
             intervalDays = intervalDays,
             nominalDueDay = nominalDueDay,
+            nominalStatementDay = nominalStatementDay,
             amountPaise = amountPaise,
             originalPrincipalPaise = originalPrincipalPaise,
             annualRateBps = annualRateBps,
@@ -456,5 +524,94 @@ class AppRootViewModel @Inject constructor(
 
     suspend fun undoDeleteLinkedPayment(token: LinkedPaymentUndoToken): LinkedPaymentWriteResult = viewModelScope.async {
         commitmentRepository.undoDeleteLinkedPayment(token)
+    }.await()
+
+    suspend fun updateCardStatement(
+        paymentId: Long,
+        amountPaise: Long?,
+        actualDueDate: LocalDate?,
+    ): CommitmentWriteResult = viewModelScope.async {
+        commitmentRepository.updateCardStatement(paymentId, amountPaise, actualDueDate)
+    }.await()
+
+    suspend fun settleCardStatement(
+        paymentId: Long,
+        paidDate: LocalDate,
+        method: PaymentMethod,
+    ): LinkedPaymentWriteResult = viewModelScope.async {
+        commitmentRepository.settleCardStatement(paymentId, paidDate, method, dateProvider.today())
+    }.await()
+
+    suspend fun getOpeningCardBalance(templateId: Long): ExpenseEntry? =
+        commitmentRepository.getOpeningCardBalance(templateId)
+
+    suspend fun upsertOpeningCardBalance(
+        templateId: Long,
+        amountPaise: Long,
+        categoryId: Long,
+        date: LocalDate,
+    ): CommitmentWriteResult = viewModelScope.async {
+        commitmentRepository.upsertOpeningCardBalance(templateId, amountPaise, categoryId, date)
+    }.await()
+
+    suspend fun recordGoldPartPayment(
+        templateId: Long,
+        totalAmountPaise: Long,
+        interestPaise: Long,
+        principalPaise: Long,
+        parentInterestPaymentId: Long?,
+        paidDate: LocalDate,
+        method: PaymentMethod,
+    ): LinkedPaymentWriteResult = viewModelScope.async {
+        commitmentRepository.recordGoldPartPayment(
+            templateId = templateId,
+            totalAmountPaise = totalAmountPaise,
+            interestPaise = interestPaise,
+            principalPaise = principalPaise,
+            parentInterestPaymentId = parentInterestPaymentId,
+            paidDate = paidDate,
+            paymentMethod = method,
+            today = dateProvider.today(),
+        )
+    }.await()
+
+    suspend fun updateGoldPartPayment(
+        partPaymentId: Long,
+        totalAmountPaise: Long,
+        interestPaise: Long,
+        principalPaise: Long,
+        parentInterestPaymentId: Long?,
+        paidDate: LocalDate,
+        method: PaymentMethod,
+    ): LinkedPaymentWriteResult = viewModelScope.async {
+        commitmentRepository.updateGoldPartPayment(
+            partPaymentId = partPaymentId,
+            totalAmountPaise = totalAmountPaise,
+            interestPaise = interestPaise,
+            principalPaise = principalPaise,
+            parentInterestPaymentId = parentInterestPaymentId,
+            paidDate = paidDate,
+            paymentMethod = method,
+            today = dateProvider.today(),
+        )
+    }.await()
+
+    suspend fun deleteGoldPartPayment(partPaymentId: Long): LinkedPaymentWriteResult = viewModelScope.async {
+        commitmentRepository.deleteGoldPartPayment(partPaymentId)
+    }.await()
+
+    suspend fun correctGoldScheduledInterest(
+        paymentId: Long,
+        newAmountPaise: Long,
+    ): CommitmentWriteResult = viewModelScope.async {
+        commitmentRepository.correctGoldScheduledInterest(paymentId, newAmountPaise)
+    }.await()
+
+    suspend fun renewGoldMaturity(
+        templateId: Long,
+        newMaturityDate: LocalDate,
+        renewedFirstDueDate: LocalDate,
+    ): CommitmentWriteResult = viewModelScope.async {
+        commitmentRepository.renewGoldMaturity(templateId, newMaturityDate, renewedFirstDueDate, dateProvider.today())
     }.await()
 }

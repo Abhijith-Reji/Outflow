@@ -1,6 +1,14 @@
 package io.github.abhijithreji.outflow.feature.settings
 
+import android.Manifest
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.LocalContext
+import io.github.abhijithreji.outflow.data.reminder.DueReminderWorker
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -80,8 +88,20 @@ fun SettingsScreen(
     onFontScaleChange: (FontScaleOption) -> Unit,
     onMalayalamToggle: (Boolean) -> Unit,
     onScreenshotBlockingToggle: (Boolean) -> Unit,
+    onRemindersToggle: (Boolean) -> Unit = {},
+    onReminderLeadDaysChange: (Int) -> Unit = {},
 ) {
+    val context = LocalContext.current
     var showSalaryDialog by remember { mutableStateOf(false) }
+    var permissionDenied by remember { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        permissionDenied = !granted
+        onRemindersToggle(granted)
+    }
+    val hasNotifPerm = DueReminderWorker.hasNotificationPermission(context)
+    val channelBlocked = DueReminderWorker.isChannelBlocked(context)
 
     if (showSalaryDialog) {
         SalaryEditDialog(
@@ -146,12 +166,72 @@ fun SettingsScreen(
                     modifier = Modifier.padding(vertical = 10.dp),
                     color = MaterialTheme.colorScheme.outlineVariant,
                 )
-                SettingsRow(
-                    icon = Icons.Default.Notifications,
-                    title = "Reminders",
-                    subtitle = "Local due-date alerts arrive in Phase 3B",
-                    onClick = null,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Notifications,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 14.dp),
+                    ) {
+                        Text(text = "Due reminders", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = when {
+                                channelBlocked -> "Notification channel blocked in Android settings"
+                                permissionDenied || (settings.remindersEnabled && !hasNotifPerm) ->
+                                    "Permission off — dues remain visible inside Outflow"
+                                settings.remindersEnabled -> "Generic lock-screen alerts enabled"
+                                else -> "Best-effort local alerts before & on due dates"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = settings.remindersEnabled && hasNotifPerm,
+                        onCheckedChange = { wantEnabled ->
+                            if (wantEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPerm) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                onRemindersToggle(wantEnabled)
+                            }
+                        },
+                    )
+                }
+                if (settings.remindersEnabled || permissionDenied || channelBlocked) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Lead time (days before due)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0, 1, 2, 3, 5).forEach { days ->
+                            FilterChip(
+                                selected = settings.reminderLeadDays == days,
+                                onClick = { onReminderLeadDaysChange(days) },
+                                label = { Text(if (days == 0) "Due day" else "${days}d") },
+                            )
+                        }
+                    }
+                    if (!hasNotifPerm || channelBlocked) {
+                        TextButton(
+                            onClick = {
+                                val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                }
+                                context.startActivity(intent)
+                            },
+                        ) { Text("Open Android settings") }
+                    }
+                }
             }
 
             OutflowCard {
