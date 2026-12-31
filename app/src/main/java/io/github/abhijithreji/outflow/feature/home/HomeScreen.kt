@@ -1,5 +1,14 @@
 package io.github.abhijithreji.outflow.feature.home
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -101,11 +110,32 @@ fun HomeScreen(
                 },
             )
 
-            LazyColumn(
+            AnimatedContent(
+                targetState = Triple(summary, upcomingDues, earlierOverdueDues),
+                contentKey = { it.first.monthKey },
+                transitionSpec = {
+                    val forward = targetState.first.monthKey > initialState.first.monthKey
+                    val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(260, easing = FastOutSlowInEasing)
+                    val fadeSpec = tween<Float>(200)
+                    if (forward) {
+                        (slideInHorizontally(slideSpec) { it / 2 } + fadeIn(fadeSpec))
+                            .togetherWith(slideOutHorizontally(slideSpec) { -it / 2 } + fadeOut(fadeSpec))
+                    } else {
+                        (slideInHorizontally(slideSpec) { -it / 2 } + fadeIn(fadeSpec))
+                            .togetherWith(slideOutHorizontally(slideSpec) { it / 2 } + fadeOut(fadeSpec))
+                    }
+                },
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+                label = "home_month_transition",
+            ) { (monthSummary, monthUpcoming, monthEarlierOverdue) ->
+                val summary = monthSummary
+                val upcomingDues = monthUpcoming
+                val earlierOverdueDues = monthEarlierOverdue
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                 // Salary row
                 item {
                     Surface(
@@ -389,6 +419,7 @@ fun HomeScreen(
                     }
                 }
             }
+            }
         }
 
         FloatingActionButton(
@@ -524,8 +555,13 @@ private fun CapCard(
             }
         }
         Spacer(modifier = Modifier.height(10.dp))
+        val animatedProgress by animateFloatAsState(
+            targetValue = usage.progressFraction,
+            animationSpec = tween(420, easing = FastOutSlowInEasing),
+            label = "cap_progress",
+        )
         LinearProgressIndicator(
-            progress = { usage.progressFraction },
+            progress = { animatedProgress },
             color = barColor,
             trackColor = MaterialTheme.colorScheme.surfaceVariant,
             modifier = Modifier

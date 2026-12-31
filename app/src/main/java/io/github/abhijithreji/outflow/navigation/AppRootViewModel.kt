@@ -115,7 +115,6 @@ class AppRootViewModel @Inject constructor(
                     val today = dateProvider.today()
                     salaryRepository.ensureInitialized(initialMonth)
                     commitmentRepository.materializeThrough(initialMonth, today)
-                    _uiState.update { it.copy(startupState = AppStartupState.Ready) }
                     val entriesFlow = _selectedMonth.flatMapLatest { month ->
                         expenseRepository.observeByMonth(month)
                     }

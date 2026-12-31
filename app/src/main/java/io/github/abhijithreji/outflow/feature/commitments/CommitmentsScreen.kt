@@ -1,6 +1,16 @@
 package io.github.abhijithreji.outflow.feature.commitments
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -98,10 +109,6 @@ fun CommitmentsScreen(
         }
     }
 
-    val visible = remember(summaries, selectedStatus) {
-        summaries.filter { it.template.status == selectedStatus }
-    }
-
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
@@ -119,59 +126,87 @@ fun CommitmentsScreen(
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
             ) {
                 TemplateStatus.entries.forEach { status ->
                     val count = summaries.count { it.template.status == status }
                     FilterChip(
                         selected = selectedStatus == status,
                         onClick = { selectedStatus = status },
-                        label = { Text("${status.label} ($count)") },
+                        label = {
+                            Text(
+                                text = "${status.label} ($count)",
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        },
                     )
                 }
             }
 
-            if (visible.isEmpty()) {
-                OutflowEmptyState(
-                    title = "No ${selectedStatus.label.lowercase()} commitments",
-                    body = when (selectedStatus) {
-                        TemplateStatus.ACTIVE -> "Track loan EMIs, recurring deposits, and custom recurring bills here. Credit cards and gold loans arrive in Phase 3B."
-                        TemplateStatus.COMPLETED -> "Finished EMIs and RDs move here automatically once all installments are paid."
-                        TemplateStatus.ARCHIVED -> "Archived commitments keep their payment history while stopping future dues."
-                    },
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Default.CalendarMonth,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(40.dp),
-                        )
-                    },
-                    action = if (selectedStatus == TemplateStatus.ACTIVE) {
-                        {
-                            Button(onClick = onAddCommitment) {
-                                Text("Add commitment")
+            AnimatedContent(
+                targetState = selectedStatus,
+                transitionSpec = {
+                    val forward = targetState.ordinal > initialState.ordinal
+                    val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(220, easing = FastOutSlowInEasing)
+                    val fadeSpec = tween<Float>(180)
+                    if (forward) {
+                        (slideInHorizontally(slideSpec) { it / 3 } + fadeIn(fadeSpec))
+                            .togetherWith(slideOutHorizontally(slideSpec) { -it / 3 } + fadeOut(fadeSpec))
+                    } else {
+                        (slideInHorizontally(slideSpec) { -it / 3 } + fadeIn(fadeSpec))
+                            .togetherWith(slideOutHorizontally(slideSpec) { it / 3 } + fadeOut(fadeSpec))
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+                label = "commitments_status_transition",
+            ) { statusTab ->
+                val tabItems = summaries.filter { it.template.status == statusTab }
+                if (tabItems.isEmpty()) {
+                    OutflowEmptyState(
+                        title = "No ${statusTab.label.lowercase()} commitments",
+                        body = when (statusTab) {
+                            TemplateStatus.ACTIVE -> "Track loan EMIs, recurring deposits, and custom recurring bills here. Credit cards and gold loans arrive in Phase 3B."
+                            TemplateStatus.COMPLETED -> "Finished EMIs and RDs move here automatically once all installments are paid."
+                            TemplateStatus.ARCHIVED -> "Archived commitments keep their payment history while stopping future dues."
+                        },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Default.CalendarMonth,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(40.dp),
+                            )
+                        },
+                        action = if (statusTab == TemplateStatus.ACTIVE) {
+                            {
+                                Button(onClick = onAddCommitment) {
+                                    Text("Add commitment")
+                                }
                             }
+                        } else null,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(tabItems, key = { it.template.id }) { item ->
+                            CommitmentSummaryCard(
+                                item = item,
+                                showMalayalamLabels = showMalayalamLabels,
+                                today = today,
+                                onClick = { onOpenDetail(item.template.id) },
+                                onMarkPaid = item.nextDue?.let { due ->
+                                    { onMarkAsPaid(item.template, due) }
+                                },
+                            )
                         }
-                    } else null,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(visible, key = { it.template.id }) { item ->
-                        CommitmentSummaryCard(
-                            item = item,
-                            showMalayalamLabels = showMalayalamLabels,
-                            today = today,
-                            onClick = { onOpenDetail(item.template.id) },
-                            onMarkPaid = item.nextDue?.let { due ->
-                                { onMarkAsPaid(item.template, due) }
-                            },
-                        )
                     }
                 }
             }
@@ -250,8 +285,13 @@ private fun CommitmentSummaryCard(
         if (template.tenureMonths != null) {
             Spacer(Modifier.height(10.dp))
             val fraction = (item.paidCount.toFloat() / template.tenureMonths.toFloat()).coerceIn(0f, 1f)
+            val animatedFraction by animateFloatAsState(
+                targetValue = fraction,
+                animationSpec = tween(420, easing = FastOutSlowInEasing),
+                label = "commitment_progress",
+            )
             LinearProgressIndicator(
-                progress = { fraction },
+                progress = { animatedFraction },
                 color = if (template.status == TemplateStatus.COMPLETED) semantic.savings else MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier

@@ -1,5 +1,9 @@
 package io.github.abhijithreji.outflow.feature.commitments
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -204,7 +208,8 @@ fun CommitmentDetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 16.dp)
+                .animateContentSize(animationSpec = tween(220, easing = FastOutSlowInEasing)),
             contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -243,8 +248,13 @@ fun CommitmentDetailScreen(
                     if (template.tenureMonths != null) {
                         Spacer(Modifier.height(10.dp))
                         val frac = (totalPaidCount.toFloat() / template.tenureMonths.toFloat()).coerceIn(0f, 1f)
+                        val animatedFrac by animateFloatAsState(
+                            targetValue = frac,
+                            animationSpec = tween(420, easing = FastOutSlowInEasing),
+                            label = "detail_progress",
+                        )
                         LinearProgressIndicator(
-                            progress = { frac },
+                            progress = { animatedFrac },
                             color = if (template.status == TemplateStatus.COMPLETED) semantic.savings else MaterialTheme.colorScheme.primary,
                             trackColor = MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier

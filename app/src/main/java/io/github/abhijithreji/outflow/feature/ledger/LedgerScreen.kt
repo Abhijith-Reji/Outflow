@@ -1,5 +1,13 @@
 package io.github.abhijithreji.outflow.feature.ledger
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -190,59 +198,77 @@ fun LedgerScreen(
                 }
             }
 
-            if (entries.isEmpty()) {
-                OutflowEmptyState(
-                    title = "Nothing recorded yet",
-                    body = "Entries you add for ${month.displayLabel()} will appear here grouped by day.",
-                    modifier = Modifier.fillMaxSize(),
-                    action = {
-                        Button(onClick = onQuickAdd) {
-                            Text("Add first entry")
-                        }
-                    },
-                )
-            } else if (filtered.isEmpty()) {
-                OutflowEmptyState(
-                    title = "No matching entries",
-                    body = "Try adjusting your search or clearing active filters.",
-                    modifier = Modifier.fillMaxSize(),
-                    action = {
-                        OutlinedButton(onClick = { filter = LedgerFilter() }) {
-                            Text("Clear all filters")
-                        }
-                    },
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    item {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+            AnimatedContent(
+                targetState = Triple(month, entries, groups),
+                contentKey = { it.first },
+                transitionSpec = {
+                    val forward = targetState.first > initialState.first
+                    val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(260, easing = FastOutSlowInEasing)
+                    val fadeSpec = tween<Float>(200)
+                    if (forward) {
+                        (slideInHorizontally(slideSpec) { it / 2 } + fadeIn(fadeSpec))
+                            .togetherWith(slideOutHorizontally(slideSpec) { -it / 2 } + fadeOut(fadeSpec))
+                    } else {
+                        (slideInHorizontally(slideSpec) { -it / 2 } + fadeIn(fadeSpec))
+                            .togetherWith(slideOutHorizontally(slideSpec) { it / 2 } + fadeOut(fadeSpec))
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+                label = "ledger_month_transition",
+            ) { (animMonth, animEntries, animGroups) ->
+                if (animEntries.isEmpty()) {
+                    OutflowEmptyState(
+                        title = "Nothing recorded yet",
+                        body = "Entries you add for ${animMonth.displayLabel()} will appear here grouped by day.",
+                        modifier = Modifier.fillMaxSize(),
+                        action = {
+                            Button(onClick = onQuickAdd) {
+                                Text("Add first entry")
+                            }
+                        },
+                    )
+                } else if (animGroups.isEmpty()) {
+                    OutflowEmptyState(
+                        title = "No matching entries",
+                        body = "Try adjusting your search or clearing active filters.",
+                        modifier = Modifier.fillMaxSize(),
+                        action = {
+                            OutlinedButton(onClick = { filter = LedgerFilter() }) {
+                                Text("Clear all filters")
+                            }
+                        },
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text(
-                                    text = "Spent ${Money.formatInr(displayedSpent)}",
-                                    style = MaterialTheme.typography.labelLarge.tabularNums(),
-                                )
-                                Text(
-                                    text = "Saved ${Money.formatInr(displayedSaved)}",
-                                    style = MaterialTheme.typography.labelLarge.tabularNums(),
-                                    color = semantic.savings,
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = "Spent ${Money.formatInr(displayedSpent)}",
+                                        style = MaterialTheme.typography.labelLarge.tabularNums(),
+                                    )
+                                    Text(
+                                        text = "Saved ${Money.formatInr(displayedSaved)}",
+                                        style = MaterialTheme.typography.labelLarge.tabularNums(),
+                                        color = semantic.savings,
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    items(groups, key = { it.date.toString() }) { group ->
+                        items(animGroups, key = { it.date.toString() }) { group ->
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -363,6 +389,7 @@ fun LedgerScreen(
                         }
                     }
                 }
+            }
             }
         }
 

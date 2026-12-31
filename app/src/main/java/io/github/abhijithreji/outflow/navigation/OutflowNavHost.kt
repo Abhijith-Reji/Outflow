@@ -1,8 +1,11 @@
 package io.github.abhijithreji.outflow.navigation
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +32,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,8 +41,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -85,6 +93,15 @@ private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_CATEGORIES = "settings/categories"
 private const val ROUTE_BACKUP = "settings/backup"
 private const val ROUTE_COMMITMENT_DETAIL = "commitments/{templateId}"
+
+private fun tabIndexFor(route: String?): Int? =
+    OutflowTab.entries.indexOfFirst { it.route == route }.takeIf { it >= 0 }
+
+private fun isDetailRoute(route: String?): Boolean =
+    route == ROUTE_SETTINGS ||
+        route == ROUTE_CATEGORIES ||
+        route == ROUTE_BACKUP ||
+        route == ROUTE_COMMITMENT_DETAIL
 
 @Composable
 fun OutflowNavHost(
@@ -322,38 +339,121 @@ fun OutflowNavHost(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
             if (showBottomBar) {
+                val baseDensity = LocalDensity.current
+                val navDensity = remember(baseDensity.density, baseDensity.fontScale) {
+                    Density(
+                        density = baseDensity.density,
+                        fontScale = baseDensity.fontScale.coerceAtMost(1.12f),
+                    )
+                }
                 NavigationBar(
                     containerColor = MaterialTheme.colorScheme.surface,
                 ) {
-                    OutflowTab.entries.forEach { tab ->
-                        val selected = currentRoute == tab.route
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                navController.navigate(tab.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
+                    CompositionLocalProvider(LocalDensity provides navDensity) {
+                        OutflowTab.entries.forEach { tab ->
+                            val selected = currentRoute == tab.route
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = {
+                                    navController.navigate(tab.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
                                     }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) },
-                        )
+                                },
+                                icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                label = {
+                                    Text(
+                                        text = tab.label,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        letterSpacing = (-0.2).sp,
+                                    )
+                                },
+                            )
+                        }
                     }
                 }
             }
         },
     ) { innerPadding ->
+        val navSlideSpec = tween<androidx.compose.ui.unit.IntOffset>(280, easing = FastOutSlowInEasing)
+        val navFadeSpec = tween<Float>(220)
         NavHost(
             navController = navController,
             startDestination = OutflowTab.HOME.route,
             modifier = Modifier.padding(innerPadding),
-            enterTransition = { fadeIn(animationSpec = tween(120)) },
-            exitTransition = { fadeOut(animationSpec = tween(120)) },
-            popEnterTransition = { fadeIn(animationSpec = tween(120)) },
-            popExitTransition = { fadeOut(animationSpec = tween(120)) },
+            enterTransition = {
+                val fromTab = tabIndexFor(initialState.destination.route)
+                val toTab = tabIndexFor(targetState.destination.route)
+                when {
+                    fromTab != null && toTab != null -> {
+                        if (toTab > fromTab) {
+                            slideInHorizontally(navSlideSpec) { it } + fadeIn(navFadeSpec)
+                        } else {
+                            slideInHorizontally(navSlideSpec) { -it } + fadeIn(navFadeSpec)
+                        }
+                    }
+                    isDetailRoute(targetState.destination.route) -> {
+                        slideInHorizontally(navSlideSpec) { it } + fadeIn(navFadeSpec)
+                    }
+                    else -> fadeIn(tween(180))
+                }
+            },
+            exitTransition = {
+                val fromTab = tabIndexFor(initialState.destination.route)
+                val toTab = tabIndexFor(targetState.destination.route)
+                when {
+                    fromTab != null && toTab != null -> {
+                        if (toTab > fromTab) {
+                            slideOutHorizontally(navSlideSpec) { -it } + fadeOut(navFadeSpec)
+                        } else {
+                            slideOutHorizontally(navSlideSpec) { it } + fadeOut(navFadeSpec)
+                        }
+                    }
+                    isDetailRoute(targetState.destination.route) -> {
+                        slideOutHorizontally(navSlideSpec) { -it / 4 } + fadeOut(navFadeSpec)
+                    }
+                    else -> fadeOut(tween(180))
+                }
+            },
+            popEnterTransition = {
+                val fromTab = tabIndexFor(initialState.destination.route)
+                val toTab = tabIndexFor(targetState.destination.route)
+                when {
+                    fromTab != null && toTab != null -> {
+                        if (toTab > fromTab) {
+                            slideInHorizontally(navSlideSpec) { it } + fadeIn(navFadeSpec)
+                        } else {
+                            slideInHorizontally(navSlideSpec) { -it } + fadeIn(navFadeSpec)
+                        }
+                    }
+                    isDetailRoute(initialState.destination.route) -> {
+                        slideInHorizontally(navSlideSpec) { -it / 4 } + fadeIn(navFadeSpec)
+                    }
+                    else -> fadeIn(tween(180))
+                }
+            },
+            popExitTransition = {
+                val fromTab = tabIndexFor(initialState.destination.route)
+                val toTab = tabIndexFor(targetState.destination.route)
+                when {
+                    fromTab != null && toTab != null -> {
+                        if (toTab > fromTab) {
+                            slideOutHorizontally(navSlideSpec) { -it } + fadeOut(navFadeSpec)
+                        } else {
+                            slideOutHorizontally(navSlideSpec) { it } + fadeOut(navFadeSpec)
+                        }
+                    }
+                    isDetailRoute(initialState.destination.route) -> {
+                        slideOutHorizontally(navSlideSpec) { it } + fadeOut(navFadeSpec)
+                    }
+                    else -> fadeOut(tween(180))
+                }
+            },
         ) {
             composable(OutflowTab.HOME.route) {
                 HomeScreen(

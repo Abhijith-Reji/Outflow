@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.Outflow" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#121316</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowSplashScreenBackground">#121316</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#121316</item>
+    </style>
+</resources>

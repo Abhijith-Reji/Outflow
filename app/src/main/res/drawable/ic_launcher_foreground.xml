@@ -1,15 +1,17 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="96"
-    android:viewportHeight="96">
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Mark bounds: x=[8.0, 80.9] (center 44.45), y=[10.6, 69.4] (center 40.0).
+         Scaled to 0.78 (56.9 x 45.9 inside 66dp safe zone) and centered at (54, 54). -->
     <group
-        android:pivotX="48"
-        android:pivotY="48"
-        android:scaleX="0.62"
-        android:scaleY="0.62"
-        android:translateX="-2"
-        android:translateY="2">
+        android:pivotX="44.45"
+        android:pivotY="40.0"
+        android:scaleX="0.78"
+        android:scaleY="0.78"
+        android:translateX="9.55"
+        android:translateY="14.0">
         <path
             android:fillColor="#E6E8EC"
             android:pathData="M37.4,69.397 A29.4,29.4 0 1,1 66.397,40.4 H56.596 A19.6,19.6 0 1,0 37.4,59.596 Z" />
