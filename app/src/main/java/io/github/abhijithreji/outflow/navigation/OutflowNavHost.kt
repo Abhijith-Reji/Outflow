@@ -90,6 +90,7 @@ import io.github.abhijithreji.outflow.feature.lock.AppLockUiState
 import io.github.abhijithreji.outflow.feature.lock.AppLockVerifyDialog
 import io.github.abhijithreji.outflow.feature.lock.AppLockViewModel
 import io.github.abhijithreji.outflow.feature.reports.ReportsScreen
+import io.github.abhijithreji.outflow.feature.settings.AboutScreen
 import io.github.abhijithreji.outflow.feature.settings.CategoriesScreen
 import io.github.abhijithreji.outflow.feature.settings.SettingsScreen
 import kotlinx.coroutines.launch
@@ -108,6 +109,7 @@ enum class OutflowTab(
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_CATEGORIES = "settings/categories"
 private const val ROUTE_BACKUP = "settings/backup"
+private const val ROUTE_ABOUT = "settings/about"
 private const val ROUTE_COMMITMENT_DETAIL = "commitments/{templateId}"
 
 private fun tabIndexFor(route: String?): Int? =
@@ -117,6 +119,7 @@ private fun isDetailRoute(route: String?): Boolean =
     route == ROUTE_SETTINGS ||
         route == ROUTE_CATEGORIES ||
         route == ROUTE_BACKUP ||
+        route == ROUTE_ABOUT ||
         route == ROUTE_COMMITMENT_DETAIL
 
 private data class GoldPartSheetState(
@@ -201,6 +204,7 @@ fun OutflowNavHost(
     appLockVerifyPurpose?.let { purpose ->
         AppLockVerifyDialog(
             title = if (purpose == "CHANGE") "Verify PIN to change" else "Verify PIN to disable lock",
+            pinLength = appLockState.pinLength,
             lockoutRemainingSec = appLockState.lockoutRemainingSec,
             onDismiss = { appLockVerifyPurpose = null },
             onVerifyPin = appLockViewModel::verifyCurrentPinForSettings,
@@ -1075,7 +1079,12 @@ fun OutflowNavHost(
                             restoreState = true
                         }
                     },
+                    onOpenAbout = { navController.navigate(ROUTE_ABOUT) },
                 )
+            }
+
+            composable(ROUTE_ABOUT) {
+                AboutScreen(onBack = { navController.popBackStack() })
             }
 
             composable(ROUTE_CATEGORIES) {

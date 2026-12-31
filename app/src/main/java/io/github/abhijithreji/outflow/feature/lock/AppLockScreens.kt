@@ -6,6 +6,10 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -16,11 +20,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
@@ -49,15 +55,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.fragment.app.FragmentActivity
 import io.github.abhijithreji.outflow.core.designsystem.OutflowWordmark
 import io.github.abhijithreji.outflow.core.designsystem.SecureDialog
@@ -66,6 +74,7 @@ import io.github.abhijithreji.outflow.core.designsystem.tabularNums
 import io.github.abhijithreji.outflow.core.security.AppLockEngine
 import io.github.abhijithreji.outflow.core.security.SystemAuthHelper
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @Composable
 fun AppLockScreen(
@@ -80,10 +89,15 @@ fun AppLockScreen(
 ) {
     val context = LocalContext.current
     val activity = context as? FragmentActivity
+    val haptics = LocalHapticFeedback.current
     val strongBioAvailable = remember(context) { SystemAuthHelper.isStrongBiometricAvailable(context) }
+
+    val knownPinLength = uiState.pinLength.takeIf { it in 4..6 }
+    val maxDigits = knownPinLength ?: 6
 
     var pin by remember { mutableStateOf("") }
     var promptLaunched by remember { mutableStateOf(false) }
+    val shakeOffset = remember { Animatable(0f) }
 
     val legacyRecoveryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
@@ -92,6 +106,15 @@ fun AppLockScreen(
             onForgotPinSuccess()
         } else {
             onReportError("Device credential check cancelled. App remains locked.")
+        }
+    }
+
+    LaunchedEffect(uiState.errorTick) {
+        if (uiState.errorTick > 0) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            listOf(-18f, 18f, -12f, 12f, -6f, 6f, 0f).forEach { target ->
+                shakeOffset.animateTo(target, animationSpec = tween(42))
+            }
         }
     }
 
@@ -123,6 +146,19 @@ fun AppLockScreen(
     val lockedOut = uiState.lockoutRemainingSec > 0
     val keypadEnabled = !lockedOut && !uiState.isBusy
 
+    fun appendDigit(digit: String) {
+        if (!keypadEnabled || pin.length >= maxDigits) return
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onClearError()
+        val next = pin + digit
+        if (knownPinLength != null && next.length == knownPinLength) {
+            pin = ""
+            onUnlockWithPin(next)
+        } else {
+            pin = next
+        }
+    }
+
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
@@ -130,34 +166,49 @@ fun AppLockScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 32.dp)
+                .padding(horizontal = 24.dp, vertical = 28.dp)
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Spacer(Modifier.height(24.dp))
-                OutflowWordmark()
                 Spacer(Modifier.height(28.dp))
-                Icon(
-                    imageVector = Icons.Default.Lock,
-                    contentDescription = "Outflow locked",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(32.dp),
-                )
-                Spacer(Modifier.height(10.dp))
+                OutflowWordmark()
+                Spacer(Modifier.height(36.dp))
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = "Outflow locked",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
                 Text(
                     text = "Enter your PIN",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                 )
-                Spacer(Modifier.height(18.dp))
-                PinDotsRow(length = pin.length, maxDots = 6)
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(22.dp))
+                Box(modifier = Modifier.offset { IntOffset(shakeOffset.value.roundToInt(), 0) }) {
+                    PinDotsRow(
+                        length = pin.length,
+                        totalDots = knownPinLength ?: pin.length.coerceAtLeast(4),
+                        isError = uiState.errorMessage != null && !lockedOut,
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
                 val helper = when {
-                    lockedOut -> "Too many wrong attempts · wait ${uiState.lockoutRemainingSec}s"
-                    uiState.isBusy -> "Checking PIN..."
+                    lockedOut -> "Too many attempts · try again in ${uiState.lockoutRemainingSec}s"
+                    uiState.isBusy -> "Unlocking..."
                     uiState.errorMessage != null -> uiState.errorMessage
-                    else -> "4 to 6 digits"
+                    knownPinLength != null -> " "
+                    else -> "Enter 4–6 digits and tap Unlock"
                 }
                 Text(
                     text = helper,
@@ -168,13 +219,14 @@ fun AppLockScreen(
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
                     textAlign = TextAlign.Center,
+                    modifier = Modifier.height(36.dp),
                 )
             }
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 val rows = listOf(
                     listOf("1", "2", "3"),
@@ -189,11 +241,8 @@ fun AppLockScreen(
                         row.forEach { digit ->
                             KeypadButton(
                                 label = digit,
-                                enabled = keypadEnabled && pin.length < 6,
-                                onClick = {
-                                    onClearError()
-                                    pin += digit
-                                },
+                                enabled = keypadEnabled && pin.length < maxDigits,
+                                onClick = { appendDigit(digit) },
                             )
                         }
                     }
@@ -212,7 +261,7 @@ fun AppLockScreen(
                                     onFallbackOrCancel = {},
                                 )
                             },
-                            modifier = Modifier.size(64.dp),
+                            modifier = Modifier.size(72.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Fingerprint,
@@ -222,20 +271,20 @@ fun AppLockScreen(
                             )
                         }
                     } else {
-                        Spacer(Modifier.size(64.dp))
+                        Spacer(Modifier.size(72.dp))
                     }
                     KeypadButton(
                         label = "0",
-                        enabled = keypadEnabled && pin.length < 6,
-                        onClick = {
-                            onClearError()
-                            pin += "0"
-                        },
+                        enabled = keypadEnabled && pin.length < maxDigits,
+                        onClick = { appendDigit("0") },
                     )
                     IconButton(
                         enabled = keypadEnabled && pin.isNotEmpty(),
-                        onClick = { pin = pin.dropLast(1) },
-                        modifier = Modifier.size(64.dp),
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            pin = pin.dropLast(1)
+                        },
+                        modifier = Modifier.size(72.dp),
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Backspace,
@@ -244,21 +293,27 @@ fun AppLockScreen(
                     }
                 }
 
-                Spacer(Modifier.height(6.dp))
-                Button(
-                    enabled = keypadEnabled && AppLockEngine.isValidPinFormat(pin),
-                    onClick = {
-                        val submitted = pin
-                        pin = ""
-                        onUnlockWithPin(submitted)
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
-                ) {
-                    Text("Unlock")
+                // Only shown for legacy PINs created before pinLength was recorded.
+                if (knownPinLength == null) {
+                    Spacer(Modifier.height(4.dp))
+                    Button(
+                        enabled = keypadEnabled && AppLockEngine.isValidPinFormat(pin),
+                        onClick = {
+                            val submitted = pin
+                            pin = ""
+                            onUnlockWithPin(submitted)
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
+                    ) {
+                        Text("Unlock")
+                    }
+                } else {
+                    Spacer(Modifier.height(8.dp))
                 }
+
                 TextButton(
                     onClick = {
                         if (!SystemAuthHelper.isDeviceScreenLockSet(context)) {
@@ -373,22 +428,48 @@ private fun AppLockResetContent(
 }
 
 @Composable
-private fun PinDotsRow(length: Int, maxDots: Int) {
+private fun PinDotsRow(
+    length: Int,
+    totalDots: Int,
+    isError: Boolean,
+) {
     Row(
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.semantics { contentDescription = "$length digits entered" },
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.semantics { contentDescription = "$length of $totalDots digits entered" },
     ) {
-        repeat(maxDots) { index ->
+        repeat(totalDots) { index ->
             val filled = index < length
+            val dotSize by animateDpAsState(
+                targetValue = if (filled) 16.dp else 13.dp,
+                animationSpec = tween(120),
+                label = "pin_dot_size",
+            )
+            val fillColor by animateColorAsState(
+                targetValue = when {
+                    isError -> MaterialTheme.colorScheme.error
+                    filled -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.background
+                },
+                animationSpec = tween(120),
+                label = "pin_dot_color",
+            )
+            val borderColor = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline
             Box(
                 modifier = Modifier
-                    .size(14.dp)
-                    .clip(CircleShape)
-                    .then(
-                        if (filled) Modifier.background(MaterialTheme.colorScheme.primary)
-                        else Modifier.border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape),
-                    ),
-            )
+                    .size(18.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(dotSize)
+                        .clip(CircleShape)
+                        .background(fillColor)
+                        .then(
+                            if (!filled) Modifier.border(1.5.dp, borderColor, CircleShape) else Modifier,
+                        ),
+                )
+            }
         }
     }
 }
@@ -403,11 +484,11 @@ private fun KeypadButton(
         onClick = onClick,
         enabled = enabled,
         shape = CircleShape,
-        modifier = Modifier.size(68.dp),
+        modifier = Modifier.size(72.dp),
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.titleLarge.tabularNums().copy(fontWeight = FontWeight.Medium),
+            style = MaterialTheme.typography.headlineSmall.tabularNums().copy(fontWeight = FontWeight.Medium),
         )
     }
 }
@@ -466,7 +547,7 @@ fun AppLockSetupSheet(
                 ) { Text("Close") }
             } else {
                 Text(
-                    text = "If you ever forget your Outflow PIN, you can reset it after confirming your Android screen lock. App Lock protects access to the app UI; your database is encrypted independently.",
+                    text = "Choose a 4–6 digit PIN. Unlocking automatically verifies once you enter all digits. If you forget your Outflow PIN, confirm your Android screen lock to reset it.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -529,15 +610,30 @@ fun AppLockSetupSheet(
 @Composable
 fun AppLockVerifyDialog(
     title: String,
+    pinLength: Int = 0,
     lockoutRemainingSec: Int,
     onDismiss: () -> Unit,
     onVerifyPin: suspend (String) -> Boolean,
     onVerified: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val knownLen = pinLength.takeIf { it in 4..6 }
     var pin by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+
+    fun submit(candidate: String) {
+        if (busy || lockoutRemainingSec > 0) return
+        busy = true
+        scope.launch {
+            val ok = onVerifyPin(candidate)
+            busy = false
+            if (ok) onVerified() else {
+                pin = ""
+                error = "Incorrect PIN."
+            }
+        }
+    }
 
     SecureDialog(onDismissRequest = { if (!busy) onDismiss() }) {
         Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
@@ -545,8 +641,17 @@ fun AppLockVerifyDialog(
                 Text(title, style = MaterialTheme.typography.titleLarge)
                 OutlinedTextField(
                     value = pin,
-                    onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) { pin = it; error = null } },
-                    label = { Text("Current Outflow PIN") },
+                    onValueChange = { raw ->
+                        val maxLen = knownLen ?: 6
+                        if (raw.length <= maxLen && raw.all(Char::isDigit)) {
+                            pin = raw
+                            error = null
+                            if (knownLen != null && raw.length == knownLen) {
+                                submit(raw)
+                            }
+                        }
+                    },
+                    label = { Text(if (knownLen != null) "Current PIN ($knownLen digits)" else "Current Outflow PIN") },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true,
@@ -555,6 +660,7 @@ fun AppLockVerifyDialog(
                     supportingText = {
                         val msg = when {
                             lockoutRemainingSec > 0 -> "Locked out · wait ${lockoutRemainingSec}s"
+                            busy -> "Checking..."
                             else -> error
                         }
                         if (msg != null) Text(msg)
@@ -563,21 +669,13 @@ fun AppLockVerifyDialog(
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") }
-                    Spacer(Modifier.size(8.dp))
-                    Button(
-                        enabled = !busy && lockoutRemainingSec == 0 && AppLockEngine.isValidPinFormat(pin),
-                        onClick = {
-                            busy = true
-                            scope.launch {
-                                val ok = onVerifyPin(pin)
-                                busy = false
-                                if (ok) onVerified() else {
-                                    pin = ""
-                                    error = "Incorrect PIN."
-                                }
-                            }
-                        },
-                    ) { Text(if (busy) "Checking..." else "Confirm") }
+                    if (knownLen == null) {
+                        Spacer(Modifier.size(8.dp))
+                        Button(
+                            enabled = !busy && lockoutRemainingSec == 0 && AppLockEngine.isValidPinFormat(pin),
+                            onClick = { submit(pin) },
+                        ) { Text(if (busy) "Checking..." else "Confirm") }
+                    }
                 }
             }
         }

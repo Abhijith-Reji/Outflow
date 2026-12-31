@@ -21,6 +21,7 @@ private val Context.appLockDataStore by preferencesDataStore(name = "outflow_app
 data class AppLockSnapshot(
     val isEnabled: Boolean = false,
     val biometricEnabled: Boolean = false,
+    val pinLength: Int = 0,
     val verifier: PinVerifier? = null,
     val lockoutState: LockoutState = LockoutState(),
 )
@@ -44,6 +45,7 @@ class AppLockStore @Inject constructor(
         AppLockSnapshot(
             isEnabled = prefs[KEY_ENABLED] == true && verifier != null,
             biometricEnabled = prefs[KEY_BIOMETRIC_ENABLED] == true,
+            pinLength = prefs[KEY_PIN_LENGTH] ?: 0,
             verifier = verifier,
             lockoutState = LockoutState(
                 failedAttempts = prefs[KEY_FAILED_ATTEMPTS] ?: 0,
@@ -64,10 +66,11 @@ class AppLockStore @Inject constructor(
 
     fun elapsedRealtimeMs(): Long = SystemClock.elapsedRealtime()
 
-    suspend fun savePin(verifier: PinVerifier, biometricEnabled: Boolean) {
+    suspend fun savePin(verifier: PinVerifier, biometricEnabled: Boolean, pinLength: Int) {
         context.appLockDataStore.edit { prefs ->
             prefs[KEY_ENABLED] = true
             prefs[KEY_BIOMETRIC_ENABLED] = biometricEnabled
+            prefs[KEY_PIN_LENGTH] = pinLength
             prefs[KEY_VERSION] = verifier.version
             prefs[KEY_ITERATIONS] = verifier.iterations
             prefs[KEY_SALT] = verifier.saltBase64
@@ -76,6 +79,12 @@ class AppLockStore @Inject constructor(
             prefs.remove(KEY_LOCKOUT_DURATION_MS)
             prefs.remove(KEY_LOCKOUT_DEADLINE_ELAPSED_MS)
             prefs.remove(KEY_LOCKOUT_BOOT_ID)
+        }
+    }
+
+    suspend fun saveLegacyPinLength(pinLength: Int) {
+        context.appLockDataStore.edit { prefs ->
+            prefs[KEY_PIN_LENGTH] = pinLength
         }
     }
 
@@ -114,6 +123,7 @@ class AppLockStore @Inject constructor(
     companion object {
         private val KEY_ENABLED = booleanPreferencesKey("lock_enabled")
         private val KEY_BIOMETRIC_ENABLED = booleanPreferencesKey("lock_biometric_enabled")
+        private val KEY_PIN_LENGTH = intPreferencesKey("lock_pin_length")
         private val KEY_VERSION = intPreferencesKey("lock_verifier_version")
         private val KEY_ITERATIONS = intPreferencesKey("lock_iterations")
         private val KEY_SALT = stringPreferencesKey("lock_salt_b64")

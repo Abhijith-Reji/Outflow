@@ -23,12 +23,14 @@ data class AppLockUiState(
     val initialized: Boolean = false,
     val isEnabled: Boolean = false,
     val biometricEnabled: Boolean = false,
+    val pinLength: Int = 0,
     val isLocked: Boolean = false,
     val isResettingPin: Boolean = false,
     val failedAttempts: Int = 0,
     val lockoutRemainingSec: Int = 0,
     val isBusy: Boolean = false,
     val errorMessage: String? = null,
+    val errorTick: Int = 0,
 )
 
 @HiltViewModel
@@ -61,6 +63,7 @@ class AppLockViewModel @Inject constructor(
                 initialized = true,
                 isEnabled = snap.isEnabled,
                 biometricEnabled = snap.biometricEnabled,
+                pinLength = snap.pinLength,
                 isLocked = snap.isEnabled,
                 failedAttempts = eval.updatedState.failedAttempts,
                 lockoutRemainingSec = ((eval.remainingMs + 999L) / 1000L).toInt(),
@@ -133,6 +136,10 @@ class AppLockViewModel @Inject constructor(
             }
             if (ok) {
                 store.clearLockout()
+                val upgradedLength = if (_uiState.value.pinLength == 0) {
+                    store.saveLegacyPinLength(pin.length)
+                    pin.length
+                } else _uiState.value.pinLength
                 cachedLockout = LockoutState()
                 countdownJob?.cancel()
                 _uiState.update {
@@ -140,6 +147,7 @@ class AppLockViewModel @Inject constructor(
                         isBusy = false,
                         isLocked = false,
                         isResettingPin = false,
+                        pinLength = upgradedLength,
                         failedAttempts = 0,
                         lockoutRemainingSec = 0,
                         errorMessage = null,
@@ -163,6 +171,7 @@ class AppLockViewModel @Inject constructor(
                         failedAttempts = updated.failedAttempts,
                         lockoutRemainingSec = sec,
                         errorMessage = if (sec > 0) "Too many attempts. Try again in ${sec}s." else "Incorrect PIN.",
+                        errorTick = it.errorTick + 1,
                     )
                 }
                 if (sec > 0) startCountdown()
@@ -221,7 +230,7 @@ class AppLockViewModel @Inject constructor(
         val verifier = withContext(Dispatchers.Default) {
             AppLockEngine.createVerifier(pin)
         }
-        store.savePin(verifier, biometricEnabled)
+        store.savePin(verifier, biometricEnabled, pin.length)
         cachedVerifier = verifier
         cachedLockout = LockoutState()
         countdownJob?.cancel()
@@ -229,6 +238,7 @@ class AppLockViewModel @Inject constructor(
             it.copy(
                 isEnabled = true,
                 biometricEnabled = biometricEnabled,
+                pinLength = pin.length,
                 isLocked = false,
                 isResettingPin = false,
                 failedAttempts = 0,
@@ -287,6 +297,7 @@ class AppLockViewModel @Inject constructor(
                 it.copy(
                     isEnabled = false,
                     biometricEnabled = false,
+                    pinLength = 0,
                     isLocked = false,
                     isResettingPin = false,
                     failedAttempts = 0,
