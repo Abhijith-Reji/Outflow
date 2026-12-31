@@ -98,9 +98,11 @@ fun SettingsScreen(
     onChangeAppLockPin: () -> Unit = {},
     onDisableAppLock: () -> Unit = {},
     onAppLockBiometricToggle: (Boolean) -> Unit = {},
+    onOpenReportsExport: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var showSalaryDialog by remember { mutableStateOf(false) }
+    var showLicensesDialog by remember { mutableStateOf(false) }
     var permissionDenied by remember { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -110,6 +112,25 @@ fun SettingsScreen(
     }
     val hasNotifPerm = DueReminderWorker.hasNotificationPermission(context)
     val channelBlocked = DueReminderWorker.isChannelBlocked(context)
+
+    if (showLicensesDialog) {
+        SecureDialog(onDismissRequest = { showLicensesDialog = false }) {
+            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                Column(
+                    modifier = Modifier.padding(24.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("Open-source licenses", style = MaterialTheme.typography.titleLarge)
+                    Text("Outflow — MIT License", style = MaterialTheme.typography.titleSmall)
+                    Text("Kotlin, Coroutines, Serialization, AndroidX, Material 3, Room, Hilt, WorkManager, Vico Compose, FastExcel (org.dhatim:fastexcel) — Apache License 2.0", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("SQLCipher for Android (net.zetetic:sqlcipher-android) — BSD-style / Zetetic License", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { showLicensesDialog = false }) { Text("Close") }
+                    }
+                }
+            }
+        }
+    }
 
     if (showSalaryDialog) {
         SalaryEditDialog(
@@ -416,14 +437,24 @@ fun SettingsScreen(
                     subtitle = "Encrypted .etbackup, plain JSON, Safety Snapshots & Clear all",
                     onClick = onOpenBackup,
                 )
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 10.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+                SettingsRow(
+                    icon = Icons.Default.AccountBalanceWallet,
+                    title = "Export Excel / CSV reports",
+                    subtitle = "Jump to Reports for ${selectedMonth.displayLabel()} exports",
+                    onClick = onOpenReportsExport,
+                )
             }
 
             OutflowCard {
                 SettingsRow(
                     icon = Icons.Default.Info,
-                    title = "About Outflow",
+                    title = "About Outflow & Licenses",
                     subtitle = "v${BuildConfig.VERSION_NAME} · MIT License · 100% offline",
-                    onClick = null,
+                    onClick = { showLicensesDialog = true },
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(

@@ -206,6 +206,11 @@ class ExpenseRepositoryImpl @Inject constructor(
             rows.map { it.toDomain() }
         }
 
+    override fun observeAll(): Flow<List<ExpenseEntry>> =
+        holder.requireOpenDatabase().expenseDao().observeAll().map { rows ->
+            rows.map { it.toDomain() }
+        }
+
     override suspend fun getById(id: Long): ExpenseEntry? =
         holder.requireOpenDatabase().expenseDao().getById(id)?.toDomain()
 

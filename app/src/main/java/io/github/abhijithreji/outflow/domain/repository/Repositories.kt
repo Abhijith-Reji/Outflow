@@ -48,6 +48,7 @@ sealed interface ExpenseWriteResult {
 
 interface ExpenseRepository {
     fun observeByMonth(month: MonthKey): Flow<List<ExpenseEntry>>
+    fun observeAll(): Flow<List<ExpenseEntry>>
     suspend fun getById(id: Long): ExpenseEntry?
     suspend fun createStandard(
         amountPaise: Long,

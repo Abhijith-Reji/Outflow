@@ -83,6 +83,9 @@ interface ExpenseDao {
     @Query("SELECT * FROM expenses WHERE month_key = :monthKey ORDER BY date_iso DESC, created_at_epoch_ms DESC, id DESC")
     fun observeByMonth(monthKey: String): Flow<List<ExpenseEntity>>
 
+    @Query("SELECT * FROM expenses ORDER BY date_iso DESC, created_at_epoch_ms DESC, id DESC")
+    fun observeAll(): Flow<List<ExpenseEntity>>
+
     @Query("SELECT * FROM expenses ORDER BY id ASC")
     suspend fun getAll(): List<ExpenseEntity>
 

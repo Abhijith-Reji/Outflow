@@ -67,6 +67,7 @@ data class AppRootUiState(
     val salaries: List<MonthlySalary> = emptyList(),
     val categories: List<Category> = emptyList(),
     val monthEntries: List<ExpenseEntry> = emptyList(),
+    val allEntries: List<ExpenseEntry> = emptyList(),
     val templates: List<CommitmentTemplate> = emptyList(),
     val allPayments: List<ScheduledPayment> = emptyList(),
     val upcomingDuesInMonth: List<HomeDueItem> = emptyList(),
@@ -134,7 +135,8 @@ class AppRootViewModel @Inject constructor(
                         ) { templates, payments -> templates to payments },
                         _selectedMonth,
                         entriesFlow,
-                    ) { base, commitments, month, entries ->
+                        expenseRepository.observeAll(),
+                    ) { base, commitments, month, entries, allEntries ->
                         val (settings, salaries, categories) = base
                         val (templates, payments) = commitments
                         val templatesById = templates.associateBy { it.id }
@@ -195,6 +197,7 @@ class AppRootViewModel @Inject constructor(
                             salaries = salaries,
                             categories = categories,
                             monthEntries = entries,
+                            allEntries = allEntries,
                             templates = templates,
                             allPayments = payments,
                             upcomingDuesInMonth = inMonthDues,

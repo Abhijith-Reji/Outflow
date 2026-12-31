@@ -89,6 +89,7 @@ import io.github.abhijithreji.outflow.feature.lock.AppLockSetupSheet
 import io.github.abhijithreji.outflow.feature.lock.AppLockUiState
 import io.github.abhijithreji.outflow.feature.lock.AppLockVerifyDialog
 import io.github.abhijithreji.outflow.feature.lock.AppLockViewModel
+import io.github.abhijithreji.outflow.feature.reports.ReportsScreen
 import io.github.abhijithreji.outflow.feature.settings.CategoriesScreen
 import io.github.abhijithreji.outflow.feature.settings.SettingsScreen
 import kotlinx.coroutines.launch
@@ -1018,18 +1019,22 @@ fun OutflowNavHost(
             }
 
             composable(OutflowTab.REPORTS.route) {
-                OutflowEmptyState(
-                    title = "Reports arrive in Phase 4",
-                    body = "Spending donut, six-month comparison, cap utilization, and Excel (.xlsx) / CSV exports via SAF.",
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Default.PieChart,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(40.dp),
-                        )
+                ReportsScreen(
+                    selectedMonth = uiState.selectedMonth,
+                    salaries = uiState.salaries,
+                    categories = uiState.categories,
+                    monthEntries = uiState.monthEntries,
+                    allEntries = uiState.allEntries,
+                    templates = uiState.templates,
+                    allPayments = uiState.allPayments,
+                    showMalayalamLabels = uiState.settings.showMalayalamLabels,
+                    onPreviousMonth = viewModel::selectPreviousMonth,
+                    onNextMonth = viewModel::selectNextMonth,
+                    onExportFeedback = { msg ->
+                        scope.launch {
+                            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+                        }
                     },
-                    modifier = Modifier.fillMaxSize(),
                 )
             }
 
@@ -1060,6 +1065,15 @@ fun OutflowNavHost(
                     onAppLockBiometricToggle = { enabled ->
                         if (enabled) appLockViewModel.setBiometricEnabled(true)
                         else appLockViewModel.setBiometricEnabled(false)
+                    },
+                    onOpenReportsExport = {
+                        navController.navigate(OutflowTab.REPORTS.route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
                     },
                 )
             }
